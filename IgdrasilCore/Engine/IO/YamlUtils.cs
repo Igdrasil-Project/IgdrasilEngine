@@ -13,6 +13,7 @@ namespace IgdrasilEngine.Engine.IO
         /// </summary>
         private static readonly ISerializer Serializer = new SerializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .WithEnumNamingConvention(CamelCaseNamingConvention.Instance)
             .EnablePrivateConstructors()
             .Build();
         /// <summary>
@@ -20,6 +21,7 @@ namespace IgdrasilEngine.Engine.IO
         /// </summary>
         private static readonly IDeserializer Deserializer = new DeserializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .WithEnumNamingConvention(CamelCaseNamingConvention.Instance)
             .EnablePrivateConstructors()
             .Build();
         /// <summary>

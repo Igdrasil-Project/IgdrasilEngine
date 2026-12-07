@@ -81,11 +81,16 @@ public struct DMatrix2x2
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static DMatrix2x2 ScaleMatrix(double scale) =>
+        new DMatrix2x2 (scale, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref DMatrix2x2  matrix, double scale) {
-        matrix *= new DMatrix2x2 (scale, 0, 0, 1);
-    }
+    public static void Scale(ref DMatrix2x2  matrix, double scale) =>
+        matrix *= ScaleMatrix(scale);
     /// <summary> 
     /// Expands matrix to 2x2 by inserting axis for homogeneous coordinates.
     /// </summary>

@@ -200,31 +200,47 @@ public struct DMatrix4x4
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static DMatrix4x4 ScaleMatrix(double scale) =>
+        new DMatrix4x4 (scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref DMatrix4x4  matrix, double scale) {
-        matrix *= new DMatrix4x4 (scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1);
-    }
+    public static void Scale(ref DMatrix4x4  matrix, double scale) =>
+        matrix *= ScaleMatrix(scale);
+    /// <summary>
+    /// Translation matrix of a vector.
+    /// </summary>
+    public static DMatrix4x4 TranslationMatrix(DVector3 translation) =>
+        new DMatrix4x4 (1, 0, 0, translation.X, 0, 1, 0, translation.Y, 0, 0, 1, translation.Z, 0, 0, 0, 1);
+    
     /// <summary>
     /// Translate matrix by a vector.
     /// </summary>
-    public static void Translate(ref DMatrix4x4  matrix, DVector3 translation)
-    {
-        matrix *= new DMatrix4x4 (1, 0, 0, translation.X, 0, 1, 0, translation.Y, 0, 0, 1, translation.Z, 0, 0, 0, 1);
-    }
+    public static void Translate(ref DMatrix4x4  matrix, DVector3 translation) =>
+        matrix *= TranslationMatrix(translation);
+    
+    
+    /// <summary>
+    /// Scale matrix of a vector.
+    /// </summary>
+    public static DMatrix4x4 ScaleMatrix(DVector3 scale) =>
+        new DMatrix4x4 (scale.X, 0, 0, 0, 0, scale.Y, 0, 0, 0, 0, scale.Z, 0, 0, 0, 0, 1);
     /// <summary>
     /// Scale matrix by a vector.
     /// </summary>
     public static void Scale(ref DMatrix4x4  matrix, DVector3 scale) =>
-        matrix *= new DMatrix4x4 (scale.X, 0, 0, 0, 0, scale.Y, 0, 0, 0, 0, scale.Z, 0, 0, 0, 0, 1);
+        matrix *= ScaleMatrix(scale);
     /// <summary>
-    /// Rotates matrix around the X axis.
+    /// Rotation matrix around the X axis.
     /// </summary>
-    public static void RotateX(ref DMatrix4x4  transform, float angle)
+    public static DMatrix4x4 RotationMatrixX(float angle)
     {
         var cos = Math.Cos(angle);
         var sin = Math.Sin(angle);
-        transform *= new DMatrix4x4 (
+        return new DMatrix4x4 (
             1, 0, 0, 0,
             0, cos, -sin, 0,
             0, sin, cos, 0,
@@ -232,13 +248,13 @@ public struct DMatrix4x4
         );
     }
     /// <summary>
-    /// Rotates matrix around the Y axis.
+    /// Rotation matrix around the Y axis.
     /// </summary>
-    public static void RotateY(ref DMatrix4x4  transform, float angle)
+    public static DMatrix4x4 RotationMatrixY(float angle)
     {
         var cos = Math.Cos(angle);
         var sin = Math.Sin(angle);
-        transform *= new DMatrix4x4 (
+        return new DMatrix4x4 (
             cos, 0, -sin, 0,
             0, 1, 0, 0,
             sin, 0, cos, 0,
@@ -246,23 +262,42 @@ public struct DMatrix4x4
         );
     }
     /// <summary>
-    /// Rotates matrix around the Z axis.
+    /// Rotation matrix around the Z axis.
     /// </summary>
-    public static void RotateZ(ref DMatrix4x4  transform, float angle)
+    public static DMatrix4x4 RotationMatrixZ(float angle)
     {
         var cos = Math.Cos(angle);
         var sin = Math.Sin(angle);
-        transform *= new DMatrix4x4 (
+        return new DMatrix4x4 (
             cos, -sin, 0, 0,
             sin, cos, 0, 0,
             0, 0, 1, 0,
             0, 0, 0, 1
         );
     }
+    
     /// <summary>
-    /// Rotates matrix by quaternion.
+    /// Rotates matrix around the X axis.
     /// </summary>
-    public static void Rotate(ref DMatrix4x4  transform, DQuaternion rotation)
+    public static void RotateX(ref DMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixX(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Y axis.
+    /// </summary>
+    public static void RotateY(ref DMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixY(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Z axis.
+    /// </summary>
+    public static void RotateZ(ref DMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixZ(angle);
+        
+    /// <summary>
+    /// Quaternion rotation matrix.
+    /// </summary>
+    public static DMatrix4x4 QuaternionRotationMatrix(DQuaternion rotation)
     {
         var x2 = rotation.X * rotation.X;
         var y2 = rotation.Y * rotation.Y;
@@ -276,13 +311,18 @@ public struct DMatrix4x4
         var ryw = 2 * rotation.Y * rotation.W;
         var rzw = 2 * rotation.Z * rotation.W;
       
-        transform *= new DMatrix4x4 (
+        return new DMatrix4x4 (
           d + 2 * x2,	rxy - rzw,	rxz + ryw,	0,
           rxy + rzw,	d + 2 * y2,	ryz - rxw,	0,
           rxz - ryw,	ryz + rxw,	d + 2 * z2,	0,
           0,			0,			0,			1
         );
     }
+    /// <summary>
+    /// Rotates matrix by quaternion.
+    /// </summary>
+    public static void Rotate(ref DMatrix4x4  transform, DQuaternion rotation) =>
+            transform *= QuaternionRotationMatrix(rotation);
     
     
 
