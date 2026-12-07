@@ -1,4 +1,5 @@
-﻿using IgdrasilEngine.Engine.IO.AssetBundle.References;
+﻿using System.Text;
+using IgdrasilEngine.Engine.IO.AssetBundle.References;
 
 namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
 {
@@ -7,6 +8,8 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
     /// </summary>
     public class AssetBundleBinarySerializer : IAssetBundleSerializer
     {
+        private static readonly byte[] Magic = [.. "BAB"u8];
+        
         /// <summary>
         /// Сериализует контейнер AssetBundle в массив байт
         /// </summary>
@@ -17,6 +20,7 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
             using var stream = new MemoryStream();
             using (var writer = new BinaryWriter(stream))
             {
+                writer.Write(Magic);
                 writer.Write(container.Types.Count);
                 foreach (var type in container.Types)
                 {
@@ -93,8 +97,12 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
         /// <exception cref="InvalidOperationException">Исключение возникает, если тип не может быть найден или создан</exception>
         public virtual AssetBundle? Deserialize(byte[] data)
         {
+            if (data.Length < 3) return null;
             using var stream = new MemoryStream(data);
             using var reader = new BinaryReader(stream);
+            
+            if (!reader.ReadBytes(Magic.Length).SequenceEqual(Magic)) return null;
+            
             var container = new AssetBundle();
         
             var typeCount = reader.ReadInt32();

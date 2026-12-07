@@ -82,7 +82,7 @@ public sealed class AssetBuildPipeline
                 var bundleName = PackIntoBundle(packingContext, rootBundleName);
                 registry.AddItem(new AssetRegistry.Item(
                     guid,
-                    relativePath.Replace(Path.GetExtension(sourcePath), "", StringComparison.Ordinal),
+                    GetRegistryPath(relativePath),
                     import.Name,
                     $"{bundleName}.bin"));
             }
@@ -162,11 +162,20 @@ public sealed class AssetBuildPipeline
 
             registry.AddItem(new AssetRegistry.Item(
                 guid,
-                relativePath.Replace(Path.GetExtension(sourcePath), "", StringComparison.Ordinal),
+                GetRegistryPath(relativePath),
                 import.Name));
         }
 
         bundle.Serialize(Guid.Empty, registry);
+    }
+
+    private static string GetRegistryPath(string path)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        // Keep markup and styles distinct even when their file stems match.
+        return extension is ".itml" or ".html" or ".css"
+            ? path.Replace('\\', '/')
+            : Path.ChangeExtension(path, null);
     }
 
     private AssetImportResult ImportAsset(string sourcePath, YamlMappingNode properties, string currentName)

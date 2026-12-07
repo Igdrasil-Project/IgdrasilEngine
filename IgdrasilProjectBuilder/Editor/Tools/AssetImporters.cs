@@ -151,10 +151,15 @@ internal sealed class FontAssetImporter : IAssetImporter
 
     public AssetImportResult Import(AssetImportContext context)
     {
-        var target = Enum.Parse<LoadTarget>((context.Properties["Render"] as YamlScalarNode)?.Value ?? LoadTarget.Normal.ToString());
-        var size = float.Parse((context.Properties["Size"] as YamlScalarNode)?.Value ?? "26.6", CultureInfo.InvariantCulture);
+        var target = Enum.Parse<LoadTarget>(ReadOption(context.Properties, "Render") ?? nameof(LoadTarget.Normal), ignoreCase: true);
+        var size = float.Parse(ReadOption(context.Properties, "Size") ?? "26.6", CultureInfo.InvariantCulture);
         return new AssetImportResult(new FontAsset(File.ReadAllBytes(context.SourcePath), target, size), context.CurrentName);
     }
+
+    private static string? ReadOption(YamlMappingNode properties, string name) =>
+        properties.Children.TryGetValue(new YamlScalarNode(name), out var node) && node is YamlScalarNode scalar
+            ? scalar.Value
+            : null;
 }
 
 internal sealed class BinaryAssetImporter : IAssetImporter
