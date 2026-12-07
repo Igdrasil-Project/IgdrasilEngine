@@ -12,5 +12,6 @@
     <ProjectReference Include="..\IgdrasilUI.Core\IgdrasilUI.Core.csproj" />
     <ProjectReference Include="..\BifrostWrapper\BifrostWrapper.csproj" />
     <ProjectReference Include="..\IgdrasilMath\IgdrasilMath.csproj" />
+    <ProjectReference Include="..\IgdrasilRuntime\IgdrasilRuntime.csproj" />
   </ItemGroup>
 </Project>

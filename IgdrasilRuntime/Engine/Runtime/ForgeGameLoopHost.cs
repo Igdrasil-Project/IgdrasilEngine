@@ -1,6 +1,7 @@
 using IgdrasilEngine.Engine.Bifrost.Forge;
 using IgdrasilEngine.Engine.Rendering;
 using IgdrasilEngine.Engine.SceneManagement;
+using IgdrasilEngine.Engine.Input;
 using IgdrasilEngine.Engine.Input.Forge;
 using IgdrasilEngine.Engine.Input.Sources;
 
@@ -32,8 +33,27 @@ internal sealed class ForgeGameLoopHost(Func<ForgeContext> factory, ForgeWindowO
         if (frame is null) return false;
         _renderer.Draw(scene, frame);
         rendering?.Invoke(frame, delta);
+        if (scene is not null)
+            DrawOverlays(scene, frame, InputSystem.ClientWidth, InputSystem.ClientHeight);
         frame.Present();
         return true;
+    }
+
+    private static void DrawOverlays(Scene scene, ForgeFrame frame, int width, int height)
+    {
+        if (width <= 0 || height <= 0) return;
+        var collections = new HashSet<Collection>(ReferenceEqualityComparer.Instance);
+        var drawn = new HashSet<IForgeOverlaySystem>(ReferenceEqualityComparer.Instance);
+        Visit(scene);
+
+        void Visit(Collection collection)
+        {
+            if (!collections.Add(collection)) return;
+            foreach (var system in collection.Systems)
+                if (system.IsActive && system is IForgeOverlaySystem overlay && drawn.Add(overlay))
+                    overlay.RenderOverlay(frame, width, height);
+            foreach (var child in collection.Collections.Values) Visit(child);
+        }
     }
 
     public void Dispose()

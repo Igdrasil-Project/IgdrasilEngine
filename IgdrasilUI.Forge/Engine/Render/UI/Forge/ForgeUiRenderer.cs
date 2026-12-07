@@ -8,25 +8,30 @@ namespace IgdrasilEngine.Engine.Render.UI.Forge;
 
 /// <summary>
 /// Translates backend-neutral UI draw commands into ordered Forge draws. The supplied material must use a UI shader,
-/// disable depth testing/writes, and enable premultiplied-alpha blending.
+/// apply the Forge draw UV transform, disable depth testing/writes, and enable premultiplied-alpha blending.
 /// </summary>
 public sealed class ForgeUiRenderer : IDisposable
 {
-    private readonly ForgeContext _context;
     private readonly ForgeMesh _quad;
     private readonly ForgeMaterial _material;
     private readonly ForgeTexture _white;
-    private readonly IForgeUiImageResolver? _images;
-    private readonly IForgeUiTextRenderer? _text;
+    private readonly IForgeUiImageResolver _images;
+    private readonly IForgeUiTextRenderer _text;
 
-    /// <summary>Creates an ordered Forge UI command adapter.</summary>
+    /// <summary>Default image registry. Available when no custom image resolver was supplied.</summary>
+    public ForgeUiImageResolver? DefaultImages { get; }
+
+    /// <summary>Default text renderer and font registry. Available when no custom text adapter was supplied.</summary>
+    public ForgeUiTextRenderer? DefaultText { get; }
+
+    /// <summary>Creates an ordered Forge UI command adapter. Custom adapters and material remain caller-owned.</summary>
     public ForgeUiRenderer(ForgeContext context, ForgeMaterial material, IForgeUiImageResolver? images = null,
         IForgeUiTextRenderer? text = null)
     {
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        ArgumentNullException.ThrowIfNull(context);
         _material = material ?? throw new ArgumentNullException(nameof(material));
-        _images = images;
-        _text = text;
+        _images = images ?? (DefaultImages = new ForgeUiImageResolver(context));
+        _text = text ?? (DefaultText = new ForgeUiTextRenderer(context));
         _quad = context.CreateMesh(
         [
             new ForgeVertex(new FVector3(0, 0, 0), new FVector2(0, 0), new FVector3(0, 0, 1)),
@@ -34,7 +39,15 @@ public sealed class ForgeUiRenderer : IDisposable
             new ForgeVertex(new FVector3(1, 1, 0), new FVector2(1, 1), new FVector3(0, 0, 1)),
             new ForgeVertex(new FVector3(0, 1, 0), new FVector2(0, 1), new FVector3(0, 0, 1))
         ], [0, 1, 2, 2, 3, 0]);
-        _white = context.CreateTexture(1, 1, [255, 255, 255, 255], srgb: false);
+        try
+        {
+            _white = context.CreateTexture(1, 1, [255, 255, 255, 255], srgb: false);
+        }
+        catch
+        {
+            _quad.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Queues commands after scene draws. Coordinates are logical pixels from the top-left of the framebuffer.</summary>
@@ -51,10 +64,10 @@ public sealed class ForgeUiRenderer : IDisposable
                 case UiDrawRectCommand rect:
                     DrawQuad(frame, rect.Rect, _white, Premultiply(rect.Color, rect.Opacity), width, height);
                     break;
-                case UiDrawImageCommand image when _images?.Resolve(image.Source) is { } texture:
-                    DrawQuad(frame, image.Rect, texture, new FVector4(image.Opacity, image.Opacity, image.Opacity, image.Opacity), width, height);
+                case UiDrawImageCommand image when _images.Resolve(image.Source) is { } texture:
+                    DrawQuad(frame, image.Rect, texture, Premultiply(new FVector4(1, 1, 1, 1), image.Opacity), width, height);
                     break;
-                case UiDrawTextCommand text when _text is not null:
+                case UiDrawTextCommand text:
                     _text.DrawText(frame, text, width, height, this);
                     break;
             }
@@ -67,7 +80,7 @@ public sealed class ForgeUiRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(texture);
-        if (rect.Width <= 0 || rect.Height <= 0) return;
+        if (width == 0 || height == 0 || rect.Width <= 0 || rect.Height <= 0) return;
         _material.SetTexture(texture);
         _material.SetBaseColor(premultipliedColor);
         frame.Draw(_quad, _material, ToClipTransform(rect, width, height), uvTransform == default ? ForgeUvTransform.Identity : uvTransform);
@@ -76,11 +89,13 @@ public sealed class ForgeUiRenderer : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        DefaultText?.Dispose();
+        DefaultImages?.Dispose();
         _quad.Dispose();
         _white.Dispose();
     }
 
-    private static FVector4 Premultiply(FVector4 color, float opacity)
+    internal static FVector4 Premultiply(FVector4 color, float opacity)
     {
         var alpha = Math.Clamp(color.W * opacity, 0, 1);
         return new FVector4(Math.Clamp(color.X, 0, 1) * alpha, Math.Clamp(color.Y, 0, 1) * alpha,

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <TargetFramework>net8.0</TargetFramework>
@@ -15,6 +15,7 @@
 
     <ItemGroup>
       <PackageReference Include="SpaceWizards.SharpFont" Version="1.0.2" />
+      <PackageReference Include="FreeTypeSharp" Version="3.1.0" ExcludeAssets="compile" />
       <PackageReference Include="StbImageSharp" Version="2.30.15" />
       <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
     </ItemGroup>
