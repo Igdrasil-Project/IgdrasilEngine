@@ -209,7 +209,7 @@ public sealed class AssetIndex
     private static YamlMappingNode GenerateProperties(string path)
     {
         var properties = new YamlMappingNode();
-        var extension = Path.GetExtension(path);
+        var extension = Path.GetExtension(path).ToLowerInvariant();
         switch (extension)
         {
             case ".scene":
@@ -245,12 +245,16 @@ public sealed class AssetIndex
             case ".cs":
                 properties.Add("Type", "Code");
                 break;
+            case ".otf":
             case ".ttf":
                 properties.Add("Type", "Font");
-                properties.Add("Render", LoadTarget.Normal.ToString());
+                properties.Add("Render", nameof(LoadTarget.Normal));
                 properties.Add("Size", "26.6");
                 break;
             case ".txt":
+            case ".html":
+            case ".itml":
+            case ".css":
                 properties.Add("Type", "Text");
                 break;
             case ".xml":
@@ -305,8 +309,7 @@ public sealed class AssetIndex
         {
             try
             {
-                serializer.Deserialize(data);
-                return type;
+                if (serializer.Deserialize(data) is not null) return type;
             }
             catch
             {

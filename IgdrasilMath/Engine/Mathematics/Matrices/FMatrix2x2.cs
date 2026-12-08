@@ -81,11 +81,16 @@ public struct FMatrix2x2
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static FMatrix2x2 ScaleMatrix(float scale) =>
+        new FMatrix2x2 (scale, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref FMatrix2x2  matrix, float scale) {
-        matrix *= new FMatrix2x2 (scale, 0, 0, 1);
-    }
+    public static void Scale(ref FMatrix2x2  matrix, float scale) =>
+        matrix *= ScaleMatrix(scale);
     /// <summary> 
     /// Expands matrix to 2x2 by inserting axis for homogeneous coordinates.
     /// </summary>

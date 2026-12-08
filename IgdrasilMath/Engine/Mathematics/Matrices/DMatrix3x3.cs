@@ -135,11 +135,16 @@ public struct DMatrix3x3
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static DMatrix3x3 ScaleMatrix(double scale) =>
+        new DMatrix3x3 (scale, 0, 0, 0, scale, 0, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref DMatrix3x3  matrix, double scale) {
-        matrix *= new DMatrix3x3 (scale, 0, 0, 0, scale, 0, 0, 0, 1);
-    }
+    public static void Scale(ref DMatrix3x3  matrix, double scale) =>
+        matrix *= ScaleMatrix(scale);
     /// <summary> 
     /// Expands matrix to 3x3 by inserting axis for homogeneous coordinates.
     /// </summary>
@@ -148,30 +153,47 @@ public struct DMatrix3x3
     
     
     /// <summary>
+    /// Translation matrix of a vector.
+    /// </summary>
+    public static DMatrix3x3 TranslationMatrix(DVector2 translation) =>
+        new DMatrix3x3 (1, 0, translation.X, 0, 1, translation.Y, 0, 0, 1);
+    
+    /// <summary>
     /// Translate matrix by a vector.
     /// </summary>
-    public static void Translate(ref DMatrix3x3  matrix, DVector2 translation)
-    {
-        matrix *= new DMatrix3x3 (1, 0, translation.X, 0, 1, translation.Y, 0, 0, 1);
-    }
+    public static void Translate(ref DMatrix3x3  matrix, DVector2 translation) =>
+        matrix *= TranslationMatrix(translation);
+    
+    
+    /// <summary>
+    /// Scale matrix of a vector.
+    /// </summary>
+    public static DMatrix3x3 ScaleMatrix(DVector2 scale) =>
+        new DMatrix3x3 (scale.X, 0, 0, 0, scale.Y, 0, 0, 0, 1);
     /// <summary>
     /// Scale matrix by a vector.
     /// </summary>
     public static void Scale(ref DMatrix3x3  matrix, DVector2 scale) =>
-        matrix *= new DMatrix3x3 (scale.X, 0, 0, 0, scale.Y, 0, 0, 0, 1);
+        matrix *= ScaleMatrix(scale);
     /// <summary>
-    /// Rotates matrix.
+    /// Rotation matrix.
     /// </summary>
-    public static void Rotate(ref DMatrix3x3  transform, double angle) 
+    public static DMatrix3x3 RotationMatrix(double angle) 
     {
         var cos = Math.Cos(angle);
         var sin = Math.Sin(angle);
-        transform *= new DMatrix3x3 (
+        return new DMatrix3x3 (
             cos, -sin, 0,
             sin, cos, 0,
             0, 0, 1
         );
     }
+
+    /// <summary>
+    /// Rotates matrix.
+    /// </summary>
+    public static void Rotate(ref DMatrix3x3  transform, double angle) =>
+        transform *= RotationMatrix(angle);
 
     
     

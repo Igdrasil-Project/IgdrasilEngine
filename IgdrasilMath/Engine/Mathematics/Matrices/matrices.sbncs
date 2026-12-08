@@ -135,17 +135,22 @@ public struct {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}
         }
     }
     /// <summary>
-    /// Scale matrix by a scalar.
+    /// Scale matrix of a scalar.
     /// </summary>
-    public static void Scale(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ type }} scale) {
-        matrix *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} ScaleMatrix({{ type }} scale) =>
+        new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             {{-  for r in (0..<rows ) -}}
             {{-  for c in (0..<cols ) -}}
             {{  if r == c }}{{  if r == (rows - 1) }}1{{  else }}scale{{  end }}{{  else }}0{{  end }}{{  if c != (cols - 1) || r != (rows - 1) }}, {{  end }}
             {{-  end -}}
             {{-  end -}}
         );
-    }
+    
+    /// <summary>
+    /// Scale matrix by a scalar.
+    /// </summary>
+    public static void Scale(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ type }} scale) =>
+        matrix *= ScaleMatrix(scale);
     {{-  if rows != 4 }}
     /// <summary> 
     /// Expands matrix to {{ rows }}x{{ rows }} by inserting axis for homogeneous coordinates.
@@ -170,39 +175,50 @@ public struct {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}
     {{  end }}
     {{-  if rows > 2 }}
     /// <summary>
-    /// Translate matrix by a vector.
+    /// Translation matrix of a vector.
     /// </summary>
-    public static void Translate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ "{{ math_name type 'Vector' [rows - 1] }}" }} translation)
-    {
-        matrix *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} TranslationMatrix({{ "{{ math_name type 'Vector' [rows - 1] }}" }} translation) =>
+        new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             {{-  for r in (0..<rows ) -}}
             {{-  for c in (0..<cols ) -}}
             {{  if c == (cols - 1) && r != (rows - 1) }}translation.{{ vector_axis[r] }}{{  else }}{{  if r == c }}1{{  else }}0{{  end }}{{  end }}{{  if c != (cols - 1) || r != (rows - 1) }}, {{  end }}
             {{-  end -}}
             {{-  end -}}
         );
-    }
+    
     /// <summary>
-    /// Scale matrix by a vector.
+    /// Translate matrix by a vector.
     /// </summary>
-    public static void Scale(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ "{{ math_name type 'Vector' [rows - 1] }}" }} scale) =>
-        matrix *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+    public static void Translate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ "{{ math_name type 'Vector' [rows - 1] }}" }} translation) =>
+        matrix *= TranslationMatrix(translation);
+    
+    
+    /// <summary>
+    /// Scale matrix of a vector.
+    /// </summary>
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} ScaleMatrix({{ "{{ math_name type 'Vector' [rows - 1] }}" }} scale) =>
+        new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             {{-  for r in (0..<rows ) -}}
             {{-  for c in (0..<cols ) -}}
             {{  if r == c }}{{  if r == (rows - 1) }}1{{  else }}scale.{{ vector_axis[r] }}{{  end }}{{  else }}0{{  end }}{{  if c != (cols - 1) || r != (rows - 1) }}, {{  end }}
             {{-  end -}}
             {{-  end -}}
         );
+    /// <summary>
+    /// Scale matrix by a vector.
+    /// </summary>
+    public static void Scale(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  matrix, {{ "{{ math_name type 'Vector' [rows - 1] }}" }} scale) =>
+        matrix *= ScaleMatrix(scale);
     
     {{-  if rows == 4 }}
     /// <summary>
-    /// Rotates matrix around the X axis.
+    /// Rotation matrix around the X axis.
     /// </summary>
-    public static void RotateX(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle)
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} RotationMatrixX(float angle)
     {
         var cos = {{types[type].math}}.Cos(angle);
         var sin = {{types[type].math}}.Sin(angle);
-        transform *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+        return new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             1, 0, 0, 0,
             0, cos, -sin, 0,
             0, sin, cos, 0,
@@ -210,13 +226,13 @@ public struct {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}
         );
     }
     /// <summary>
-    /// Rotates matrix around the Y axis.
+    /// Rotation matrix around the Y axis.
     /// </summary>
-    public static void RotateY(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle)
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} RotationMatrixY(float angle)
     {
         var cos = {{types[type].math}}.Cos(angle);
         var sin = {{types[type].math}}.Sin(angle);
-        transform *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+        return new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             cos, 0, -sin, 0,
             0, 1, 0, 0,
             sin, 0, cos, 0,
@@ -224,23 +240,42 @@ public struct {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}
         );
     }
     /// <summary>
-    /// Rotates matrix around the Z axis.
+    /// Rotation matrix around the Z axis.
     /// </summary>
-    public static void RotateZ(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle)
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} RotationMatrixZ(float angle)
     {
         var cos = {{types[type].math}}.Cos(angle);
         var sin = {{types[type].math}}.Sin(angle);
-        transform *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+        return new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             cos, -sin, 0, 0,
             sin, cos, 0, 0,
             0, 0, 1, 0,
             0, 0, 0, 1
         );
     }
+    
     /// <summary>
-    /// Rotates matrix by quaternion.
+    /// Rotates matrix around the X axis.
     /// </summary>
-    public static void Rotate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, {{ "{{ math_name type 'Quaternion' [] }}" }} rotation)
+    public static void RotateX(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle) =>
+        transform *= RotationMatrixX(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Y axis.
+    /// </summary>
+    public static void RotateY(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle) =>
+        transform *= RotationMatrixY(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Z axis.
+    /// </summary>
+    public static void RotateZ(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, float angle) =>
+        transform *= RotationMatrixZ(angle);
+        
+    /// <summary>
+    /// Quaternion rotation matrix.
+    /// </summary>
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} QuaternionRotationMatrix({{ "{{ math_name type 'Quaternion' [] }}" }} rotation)
     {
         var x2 = rotation.X * rotation.X;
         var y2 = rotation.Y * rotation.Y;
@@ -254,27 +289,38 @@ public struct {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}
         var ryw = 2 * rotation.Y * rotation.W;
         var rzw = 2 * rotation.Z * rotation.W;
       
-        transform *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+        return new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
           d + 2 * x2,	rxy - rzw,	rxz + ryw,	0,
           rxy + rzw,	d + 2 * y2,	ryz - rxw,	0,
           rxz - ryw,	ryz + rxw,	d + 2 * z2,	0,
           0,			0,			0,			1
         );
     }
+    /// <summary>
+    /// Rotates matrix by quaternion.
+    /// </summary>
+    public static void Rotate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, {{ "{{ math_name type 'Quaternion' [] }}" }} rotation) =>
+            transform *= QuaternionRotationMatrix(rotation);
     {{-  else if rows == 3 }}
     /// <summary>
-    /// Rotates matrix.
+    /// Rotation matrix.
     /// </summary>
-    public static void Rotate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, {{ type }} angle) 
+    public static {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} RotationMatrix({{ type }} angle) 
     {
         var cos = {{types[type].math}}.Cos(angle);
         var sin = {{types[type].math}}.Sin(angle);
-        transform *= new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
+        return new {{ "{{ math_name type 'Matrix' [rows, cols] }}" }} (
             cos, -sin, 0,
             sin, cos, 0,
             0, 0, 1
         );
     }
+
+    /// <summary>
+    /// Rotates matrix.
+    /// </summary>
+    public static void Rotate(ref {{ "{{ math_name type 'Matrix' [rows, cols] }}" }}  transform, {{ type }} angle) =>
+        transform *= RotationMatrix(angle);
 
     {{  end }}
     {{  end }}

@@ -200,31 +200,47 @@ public struct FMatrix4x4
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static FMatrix4x4 ScaleMatrix(float scale) =>
+        new FMatrix4x4 (scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref FMatrix4x4  matrix, float scale) {
-        matrix *= new FMatrix4x4 (scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1);
-    }
+    public static void Scale(ref FMatrix4x4  matrix, float scale) =>
+        matrix *= ScaleMatrix(scale);
+    /// <summary>
+    /// Translation matrix of a vector.
+    /// </summary>
+    public static FMatrix4x4 TranslationMatrix(FVector3 translation) =>
+        new FMatrix4x4 (1, 0, 0, translation.X, 0, 1, 0, translation.Y, 0, 0, 1, translation.Z, 0, 0, 0, 1);
+    
     /// <summary>
     /// Translate matrix by a vector.
     /// </summary>
-    public static void Translate(ref FMatrix4x4  matrix, FVector3 translation)
-    {
-        matrix *= new FMatrix4x4 (1, 0, 0, translation.X, 0, 1, 0, translation.Y, 0, 0, 1, translation.Z, 0, 0, 0, 1);
-    }
+    public static void Translate(ref FMatrix4x4  matrix, FVector3 translation) =>
+        matrix *= TranslationMatrix(translation);
+    
+    
+    /// <summary>
+    /// Scale matrix of a vector.
+    /// </summary>
+    public static FMatrix4x4 ScaleMatrix(FVector3 scale) =>
+        new FMatrix4x4 (scale.X, 0, 0, 0, 0, scale.Y, 0, 0, 0, 0, scale.Z, 0, 0, 0, 0, 1);
     /// <summary>
     /// Scale matrix by a vector.
     /// </summary>
     public static void Scale(ref FMatrix4x4  matrix, FVector3 scale) =>
-        matrix *= new FMatrix4x4 (scale.X, 0, 0, 0, 0, scale.Y, 0, 0, 0, 0, scale.Z, 0, 0, 0, 0, 1);
+        matrix *= ScaleMatrix(scale);
     /// <summary>
-    /// Rotates matrix around the X axis.
+    /// Rotation matrix around the X axis.
     /// </summary>
-    public static void RotateX(ref FMatrix4x4  transform, float angle)
+    public static FMatrix4x4 RotationMatrixX(float angle)
     {
         var cos = MathF.Cos(angle);
         var sin = MathF.Sin(angle);
-        transform *= new FMatrix4x4 (
+        return new FMatrix4x4 (
             1, 0, 0, 0,
             0, cos, -sin, 0,
             0, sin, cos, 0,
@@ -232,13 +248,13 @@ public struct FMatrix4x4
         );
     }
     /// <summary>
-    /// Rotates matrix around the Y axis.
+    /// Rotation matrix around the Y axis.
     /// </summary>
-    public static void RotateY(ref FMatrix4x4  transform, float angle)
+    public static FMatrix4x4 RotationMatrixY(float angle)
     {
         var cos = MathF.Cos(angle);
         var sin = MathF.Sin(angle);
-        transform *= new FMatrix4x4 (
+        return new FMatrix4x4 (
             cos, 0, -sin, 0,
             0, 1, 0, 0,
             sin, 0, cos, 0,
@@ -246,23 +262,42 @@ public struct FMatrix4x4
         );
     }
     /// <summary>
-    /// Rotates matrix around the Z axis.
+    /// Rotation matrix around the Z axis.
     /// </summary>
-    public static void RotateZ(ref FMatrix4x4  transform, float angle)
+    public static FMatrix4x4 RotationMatrixZ(float angle)
     {
         var cos = MathF.Cos(angle);
         var sin = MathF.Sin(angle);
-        transform *= new FMatrix4x4 (
+        return new FMatrix4x4 (
             cos, -sin, 0, 0,
             sin, cos, 0, 0,
             0, 0, 1, 0,
             0, 0, 0, 1
         );
     }
+    
     /// <summary>
-    /// Rotates matrix by quaternion.
+    /// Rotates matrix around the X axis.
     /// </summary>
-    public static void Rotate(ref FMatrix4x4  transform, FQuaternion rotation)
+    public static void RotateX(ref FMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixX(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Y axis.
+    /// </summary>
+    public static void RotateY(ref FMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixY(angle);
+        
+    /// <summary>
+    /// Rotates matrix around the Z axis.
+    /// </summary>
+    public static void RotateZ(ref FMatrix4x4  transform, float angle) =>
+        transform *= RotationMatrixZ(angle);
+        
+    /// <summary>
+    /// Quaternion rotation matrix.
+    /// </summary>
+    public static FMatrix4x4 QuaternionRotationMatrix(FQuaternion rotation)
     {
         var x2 = rotation.X * rotation.X;
         var y2 = rotation.Y * rotation.Y;
@@ -276,13 +311,18 @@ public struct FMatrix4x4
         var ryw = 2 * rotation.Y * rotation.W;
         var rzw = 2 * rotation.Z * rotation.W;
       
-        transform *= new FMatrix4x4 (
+        return new FMatrix4x4 (
           d + 2 * x2,	rxy - rzw,	rxz + ryw,	0,
           rxy + rzw,	d + 2 * y2,	ryz - rxw,	0,
           rxz - ryw,	ryz + rxw,	d + 2 * z2,	0,
           0,			0,			0,			1
         );
     }
+    /// <summary>
+    /// Rotates matrix by quaternion.
+    /// </summary>
+    public static void Rotate(ref FMatrix4x4  transform, FQuaternion rotation) =>
+            transform *= QuaternionRotationMatrix(rotation);
     
     
 

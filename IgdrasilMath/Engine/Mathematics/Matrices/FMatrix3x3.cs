@@ -135,11 +135,16 @@ public struct FMatrix3x3
         }
     }
     /// <summary>
+    /// Scale matrix of a scalar.
+    /// </summary>
+    public static FMatrix3x3 ScaleMatrix(float scale) =>
+        new FMatrix3x3 (scale, 0, 0, 0, scale, 0, 0, 0, 1);
+    
+    /// <summary>
     /// Scale matrix by a scalar.
     /// </summary>
-    public static void Scale(ref FMatrix3x3  matrix, float scale) {
-        matrix *= new FMatrix3x3 (scale, 0, 0, 0, scale, 0, 0, 0, 1);
-    }
+    public static void Scale(ref FMatrix3x3  matrix, float scale) =>
+        matrix *= ScaleMatrix(scale);
     /// <summary> 
     /// Expands matrix to 3x3 by inserting axis for homogeneous coordinates.
     /// </summary>
@@ -148,30 +153,47 @@ public struct FMatrix3x3
     
     
     /// <summary>
+    /// Translation matrix of a vector.
+    /// </summary>
+    public static FMatrix3x3 TranslationMatrix(FVector2 translation) =>
+        new FMatrix3x3 (1, 0, translation.X, 0, 1, translation.Y, 0, 0, 1);
+    
+    /// <summary>
     /// Translate matrix by a vector.
     /// </summary>
-    public static void Translate(ref FMatrix3x3  matrix, FVector2 translation)
-    {
-        matrix *= new FMatrix3x3 (1, 0, translation.X, 0, 1, translation.Y, 0, 0, 1);
-    }
+    public static void Translate(ref FMatrix3x3  matrix, FVector2 translation) =>
+        matrix *= TranslationMatrix(translation);
+    
+    
+    /// <summary>
+    /// Scale matrix of a vector.
+    /// </summary>
+    public static FMatrix3x3 ScaleMatrix(FVector2 scale) =>
+        new FMatrix3x3 (scale.X, 0, 0, 0, scale.Y, 0, 0, 0, 1);
     /// <summary>
     /// Scale matrix by a vector.
     /// </summary>
     public static void Scale(ref FMatrix3x3  matrix, FVector2 scale) =>
-        matrix *= new FMatrix3x3 (scale.X, 0, 0, 0, scale.Y, 0, 0, 0, 1);
+        matrix *= ScaleMatrix(scale);
     /// <summary>
-    /// Rotates matrix.
+    /// Rotation matrix.
     /// </summary>
-    public static void Rotate(ref FMatrix3x3  transform, float angle) 
+    public static FMatrix3x3 RotationMatrix(float angle) 
     {
         var cos = MathF.Cos(angle);
         var sin = MathF.Sin(angle);
-        transform *= new FMatrix3x3 (
+        return new FMatrix3x3 (
             cos, -sin, 0,
             sin, cos, 0,
             0, 0, 1
         );
     }
+
+    /// <summary>
+    /// Rotates matrix.
+    /// </summary>
+    public static void Rotate(ref FMatrix3x3  transform, float angle) =>
+        transform *= RotationMatrix(angle);
 
     
     
