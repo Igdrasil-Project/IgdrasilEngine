@@ -1,6 +1,7 @@
 using System.Text;
 using IgdrasilEngine.Engine.Bifrost.Forge;
 using IgdrasilEngine.Engine.Bifrost.Primitives;
+using IgdrasilEngine.Engine.Render.UI.Documents.Elements;
 using IgdrasilEngine.Engine.Render.UI.Layout;
 using IgdrasilEngine.Engine.Render.UI.Rendering;
 
@@ -66,6 +67,22 @@ public sealed class ForgeUiTextRenderer(ForgeContext context) : IForgeUiTextRend
         var baseline = command.Rect.Y + font.Ascender * scale;
         var column = 0;
         var previousCarriageReturn = false;
+        var align = command.Alignment ?? (
+            command.Element is TextElement textElement 
+                ? textElement.Alignment 
+                : TextAlignment.Left
+        );
+        var alignFactor = align switch
+        {
+            TextAlignment.Left => 0,
+            TextAlignment.Center => 0.5f,
+            TextAlignment.Right => 1,
+            TextAlignment.Justify => 0,
+            _ => throw new ArgumentOutOfRangeException()
+        };
+
+        var lineDraws = new List<(UiRect, ForgeTexture, ForgeUvTransform)>();
+        var textLength = 0f;
         foreach (var rune in command.Text.EnumerateRunes())
         {
             if (rune.Value == '\n' && previousCarriageReturn)
@@ -81,7 +98,11 @@ public sealed class ForgeUiTextRenderer(ForgeContext context) : IForgeUiTextRend
                 baseline += font.LineHeight * scale;
                 column = 0;
             }
-            if (newline) continue;
+            if (newline)
+            {
+                FlushLine();
+                continue;
+            }
 
             column++;
             if (!font.TryGetGlyph(rune, out var glyph) &&
@@ -95,10 +116,26 @@ public sealed class ForgeUiTextRenderer(ForgeContext context) : IForgeUiTextRend
                 var rect = new UiRect(x + glyph.Bearing.X * scale, baseline - glyph.Bearing.Y * scale,
                     glyph.Size.X * scale, glyph.Size.Y * scale);
                 var uv = glyph.UV;
-                renderer.DrawQuad(frame, rect, texture, tint, width, height,
-                    new ForgeUvTransform(uv.Size.X, uv.Size.Y, uv.Min.X, uv.Min.Y));
+                lineDraws.Add((rect, texture, new ForgeUvTransform(uv.Size.X, uv.Size.Y, uv.Min.X, uv.Min.Y)));
+                // renderer.DrawQuad(frame, rect, texture, tint, width, height,
+                //     new ForgeUvTransform(uv.Size.X, uv.Size.Y, uv.Min.X, uv.Min.Y));
             }
+            textLength += glyph.Advance * scale;
             x += glyph.Advance * scale;
+        }
+        FlushLine();
+        return;
+
+        void FlushLine()
+        {
+            var shift = (command.Rect.Width - textLength) * alignFactor;
+            foreach (var (uiRect, forgeTexture, forgeUvTransform) in lineDraws)
+            {
+                var rect = new UiRect(uiRect.X + shift, uiRect.Y, uiRect.Width, uiRect.Height);
+                renderer.DrawQuad(frame, rect, forgeTexture, tint, width, height, forgeUvTransform);
+            }
+            lineDraws.Clear();
+            textLength = 0f;
         }
     }
 

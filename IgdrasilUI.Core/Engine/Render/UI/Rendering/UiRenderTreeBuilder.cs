@@ -96,7 +96,8 @@ public sealed class UiRenderTreeBuilder
                     ReadString(style, StyleProperty.FontFamily),
                     ReadFloat(style, StyleProperty.FontSize, 16),
                     TryReadColor(style, StyleProperty.Color, out var color) ? color : UiColors.White,
-                    opacity
+                    opacity,
+                    ReadEnum<TextAlignment>(style, StyleProperty.TextAlign)
                 ));
                 break;
             case ImageElement { Source: { Length: > 0 } source }:
@@ -111,6 +112,9 @@ public sealed class UiRenderTreeBuilder
 
     private static string? ReadString(ComputedStyle style, StyleProperty property) =>
         style.TryGetValue(property, out var value) ? value?.ToString() : null;
+    private static TEnum? ReadEnum<TEnum>(ComputedStyle style, StyleProperty property) where TEnum : struct =>
+        style.TryGetValue(property, out var value) 
+        && Enum.TryParse<TEnum>(value?.ToString(), true, out var e) ? e : null;
 
     private static float ReadFloat(ComputedStyle style, StyleProperty property, float fallback, float? reference = null)
     {

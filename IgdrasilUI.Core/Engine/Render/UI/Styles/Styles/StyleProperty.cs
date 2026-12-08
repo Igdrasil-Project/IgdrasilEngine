@@ -18,5 +18,7 @@ public enum StyleProperty
     Color,
     FontSize,
     FontFamily,
-    Opacity
+    Opacity,
+    TextAlign,
+    Progress
 }
