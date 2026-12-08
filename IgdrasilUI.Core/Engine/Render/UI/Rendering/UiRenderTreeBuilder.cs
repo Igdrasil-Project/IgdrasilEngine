@@ -35,30 +35,51 @@ public sealed class UiRenderTreeBuilder
         var x = rect.X + padding;
         var y = rect.Y + padding;
         var innerWidth = MathF.Max(0, rect.Width - padding * 2);
+        var innerHeight = MathF.Max(0, rect.Height - padding * 2);
 
         foreach (var child in container.Children)
         {
             var childStyle = runtime.Styles.Get(child);
-            var childHeight = ReadFloat(childStyle, StyleProperty.Height, child is TextElement ? ReadFloat(childStyle, StyleProperty.FontSize, 16) * 1.25f : 0);
-            var childWidth = ReadFloat(childStyle, StyleProperty.Width, innerWidth);
-            if (child is ContainerElement && childHeight <= 0)
-                childHeight = EstimateContainerHeight(childStyle, child as ContainerElement);
+            if (!IsDisplayed(child, childStyle))
+            {
+                runtime.Layout.SetBox(child, UiRect.Empty);
+                continue;
+            }
+
+            var defaultHeight = child switch
+            {
+                TextElement => ReadFloat(childStyle, StyleProperty.FontSize, 16) * 1.25f,
+                ContainerElement nested => nested.Children.Count * 24f,
+                _ => 0
+            };
+            var childHeight = MathF.Max(0, ReadFloat(childStyle, StyleProperty.Height, defaultHeight, innerHeight));
+            var childWidth = MathF.Max(0, ReadFloat(childStyle, StyleProperty.Width, innerWidth, innerWidth));
+            var position = ReadString(childStyle, StyleProperty.Position)?
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (position is { Length: 2 })
+            {
+                var offsetX = ParseFloat(position[0], float.NaN, innerWidth);
+                var offsetY = ParseFloat(position[1], float.NaN, innerHeight);
+                if (float.IsFinite(offsetX) && float.IsFinite(offsetY))
+                {
+                    Layout(runtime, child, new UiRect(x + offsetX, rect.Y + padding + offsetY, childWidth, childHeight), pixelSnap);
+                    continue;
+                }
+            }
 
             Layout(runtime, child, new UiRect(x, y, childWidth, childHeight), pixelSnap);
             y += childHeight + gap;
         }
     }
 
-    private static float EstimateContainerHeight(ComputedStyle style, ContainerElement? container)
-    {
-        var explicitHeight = ReadFloat(style, StyleProperty.Height, 0);
-        if (explicitHeight > 0) return explicitHeight;
-        return MathF.Max(0, (container?.Children.Count ?? 0) * 24);
-    }
+    private static bool IsDisplayed(Element element, ComputedStyle style) =>
+        element.GetAttribute("hidden") is null &&
+        !string.Equals(ReadString(style, StyleProperty.Display)?.Trim(), "none", StringComparison.OrdinalIgnoreCase);
 
     private static void Emit(UiRuntime runtime, Element element, List<IUiRenderCommand> commands)
     {
         var style = runtime.Styles.Get(element);
+        if (!IsDisplayed(element, style)) return;
         var rect = runtime.Layout.GetBox(element);
         var opacity = ReadFloat(style, StyleProperty.Opacity, 1);
 
@@ -91,7 +112,7 @@ public sealed class UiRenderTreeBuilder
     private static string? ReadString(ComputedStyle style, StyleProperty property) =>
         style.TryGetValue(property, out var value) ? value?.ToString() : null;
 
-    private static float ReadFloat(ComputedStyle style, StyleProperty property, float fallback)
+    private static float ReadFloat(ComputedStyle style, StyleProperty property, float fallback, float? reference = null)
     {
         if (!style.TryGetValue(property, out var value) || value == null)
             return fallback;
@@ -101,18 +122,28 @@ public sealed class UiRenderTreeBuilder
             float f => f,
             double d => (float)d,
             int i => i,
-            string s => ParseFloat(s, fallback),
+            string s => ParseFloat(s, fallback, reference),
             _ => fallback
         };
     }
 
-    private static float ParseFloat(string value, float fallback)
+    private static float ParseFloat(string value, float fallback, float? reference = null)
     {
         value = value.Trim();
-        if (value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+        var scale = 1f;
+        if (value.EndsWith('%'))
+        {
+            if (reference is null) return fallback;
+            scale = reference.Value * .01f;
+            value = value[..^1];
+        }
+        else if (value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+        {
             value = value[..^2];
-        return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
-            ? result
+        }
+
+        return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var result) && float.IsFinite(result * scale)
+            ? result * scale
             : fallback;
     }
 
