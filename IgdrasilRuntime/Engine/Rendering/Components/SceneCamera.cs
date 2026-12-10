@@ -1,6 +1,7 @@
 using IgdrasilEngine.Engine.Attributes;
 using IgdrasilEngine.Engine.ECS;
 using IgdrasilEngine.Engine.Mathematics.Vectors;
+using IgdrasilEngine.Engine.Bifrost.Forge;
 
 namespace IgdrasilEngine.Engine.Rendering.Components;
 
@@ -8,6 +9,10 @@ namespace IgdrasilEngine.Engine.Rendering.Components;
 [Serializable, LimitCount]
 public sealed class SceneCamera : Component
 {
+    /// <summary>Ordered non-owning scene effects, independent of MeshRenderer materials. Each pipeline ends in a fullscreen Window pass.</summary>
+    [NonSerialized] public readonly List<ForgeRenderPipeline> PostProcessing = [];
+    /// <summary>Scene target scale when post-processing is active. The final effect presents at the actual output resolution.</summary>
+    [SerializableField] public float RenderScale = 1;
     /// <summary>Whether the camera can be selected.</summary>
     [SerializableField] public bool IsActive = true;
     /// <summary>Highest priority wins; equal priorities retain traversal order.</summary>

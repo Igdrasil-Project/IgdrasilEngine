@@ -6,6 +6,10 @@ namespace IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 /// <summary>Serializable target, input bindings and scheduling for a Rune pass.</summary>
 public sealed record ShaderPassExecution
 {
+    /// <summary>Execution scope; automatic preserves Scene batches and once-per-camera fullscreen/compute.</summary>
+    [SerializableField] public ShaderPassScope Scope { get; init; }
+    /// <summary>Optional predecessor pass name, or invocation-key/pass-name in a composed schedule. Dependencies override Order.</summary>
+    [SerializableField] public string? After { get; init; }
     /// <summary>Named target, or Window for the acquired swapchain image.</summary>
     [SerializableField] public string Target { get; init; } = "Window";
     /// <summary>Ascending execution order; equal orders preserve declaration order.</summary>

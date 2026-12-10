@@ -139,6 +139,10 @@ Properties
 
 ## RenderTarget
 
+External On требует явный borrowed target из C#; без него pipeline владеет
+локальной целью. Одноимённые targets разных pipelines не alias друг друга.
+Контракт и примеры: [shared targets](../forge/scheduling/).
+
 | Директива | Значение и поведение |
 | --- | --- |
 | `Size Viewport` | Размер из `Execute`; значение по умолчанию |
@@ -171,6 +175,10 @@ GBuffer main()
 ```
 
 ## Расписание и входы Pass
+
+Scope Automatic/Object/GeometryBatch/Camera/Scene задаёт invocation scope.
+After "PassName" или After "Invocation/PassName" задаёт зависимость, которая
+предшествует Order. Полные правила — в [расписании](../forge/scheduling/).
 
 | Директива | Значение по умолчанию / смысл |
 | --- | --- |
@@ -254,6 +262,48 @@ Stencil
 Операции: `Keep`, `Zero`, `Replace`, `IncrementClamp`, `DecrementClamp`, `Invert`,
 `IncrementWrap`, `DecrementWrap`. Нужен depth-format со stencil. `Fail` применяется
 при провале stencil test, `DepthFail` при провале depth, `Pass` при успешных тестах.
+
+## Автоматические матрицы и размеры Forge
+
+Значения не требуют Properties/SetMatrix. Доступны в Vertex, Fragment и Compute:
+
+| Имя | Значение |
+| --- | --- |
+| RuneProjection, RuneInverseProjection | Проекция текущей output-цели и её inverse |
+| RuneView | World-to-view текущего Pass |
+| RuneViewportSize, RuneInverseViewportSize | Фактический acquired window extent и 1/extent |
+| RuneRenderTargetSize, RuneTexelSize | Размер output attachment текущего Pass и 1/размер |
+| RuneColorSize(), RuneColorTexelSize() | Размер/texel size фактического InputColor либо default texture |
+| RuneDepthSize(), RuneDepthTexelSize() | Размер/texel size InputDepth; нужен InputDepth/DepthTexture |
+| RuneIdsSize(), RuneIdsTexelSize() | Размер/texel size unsigned InputIds |
+| RuneTextureSize(texture), RuneTextureTexelSize(texture) | Query для Texture2D/UIntTexture2D Properties |
+
+Размеры output/window — float2. Функции Size возвращают uint2; TexelSize —
+float2. Default color без пользовательского texture — 1×1 white, а не размер
+окна. RuneViewportSize не равен переданному аргументу width/height Execute,
+если вызывающий код выбрал другой viewport для относительных целей.
+
+Для смещения на один texel входного цвета используйте RuneColorTexelSize(), а не
+RuneTexelSize: input и output могут иметь разные размеры. Для scaled targets
+размер вычисляется из фактической цели после округления. Размеры sampled images
+запрашиваются самим shader, включая resize и самостоятельно сохранённые views.
+
+Engine aliases поддерживают Projection, InverseProjection, View, ViewportSize,
+InverseViewportSize, RenderTargetSize и TexelSize. Transpose разрешён только
+матрицам. Имена Rune/_Rune зарезервированы; старые material Properties с именем
+Projection остаются явными пользовательскими значениями.
+
+Проекция относится к output текущего Pass. Depth другой камеры или с другим
+aspect требует матрицу своего источника; автоматического угадывания нет.
+InverseView пока не встроен.
+
+Binding14 сохраняет прежний prefix: padding/model/view до offset240,
+projection columns240..303, inverse304..367; добавлены float4 viewport368
+и float4 output384. Общий FrameUniforms теперь 400 bytes. Исходные offsets
+model0/view64/projection128/tint192/UV208/ID224 не изменились.
+Native static_assert и тест SPIR-V member decorations проверяют layout.
+
+Scope, After и External On описаны в [расписании Pass](../forge/scheduling/).
 
 ## Compute-настройки Pass
 

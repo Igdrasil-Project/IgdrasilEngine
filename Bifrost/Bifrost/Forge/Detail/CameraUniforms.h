@@ -8,10 +8,17 @@ namespace bifrost::forge::detail
     struct alignas(16) CameraUniforms
     {
         Matrix4 projection, inverseProjection;
+        std::array<float,4> viewportSize{}, renderTargetSize{};
+        static std::array<float,4> Dimensions(uint32_t width, uint32_t height)
+        {
+            if (!width || !height) throw std::invalid_argument("Shader dimensions must be positive.");
+            return {float(width),float(height),1.0f/float(width),1.0f/float(height)};
+        }
         static CameraUniforms From(const RenderView& view, uint32_t width, uint32_t height)
         {
             if (!width || !height) throw std::invalid_argument("Camera target dimensions must be positive.");
             CameraUniforms result{};
+            result.viewportSize = result.renderTargetSize = Dimensions(width,height);
             auto& p = result.projection.values; p.fill(0);
             const auto f = 1.0f / std::tan(view.verticalFovRadians / 2.0f);
             p[0] = f * float(height) / float(width); p[5] = -f;
@@ -25,5 +32,5 @@ namespace bifrost::forge::detail
             return result;
         }
     };
-    static_assert(sizeof(CameraUniforms) == 128);
+    static_assert(sizeof(CameraUniforms) == 160);
 }

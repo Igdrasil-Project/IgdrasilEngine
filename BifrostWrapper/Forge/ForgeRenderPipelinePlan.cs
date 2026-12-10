@@ -8,7 +8,7 @@ public sealed class ForgeRenderPipelinePlan
 {
     /// <summary>Targets declared by the shader.</summary>
     public IReadOnlyList<ShaderRenderTargetDefinition> RenderTargets { get; }
-    /// <summary>Passes sorted by Order, then declaration order.</summary>
+    /// <summary>Passes sorted by dependencies, then Order and declaration order.</summary>
     public IReadOnlyList<ShaderPassDefinition> Passes { get; }
 
     /// <summary>Validates references, layouts, feedback and read/load-before-store without creating GPU resources.</summary>
@@ -24,11 +24,17 @@ public sealed class ForgeRenderPipelinePlan
             if (!targets.TryAdd(target.Name,target)) throw new ArgumentException($"Duplicate render target '{target.Name}'.");
         }
         RenderTargets = Array.AsReadOnly(targets.Values.ToArray());
-        Passes = Array.AsReadOnly(definition.Passes.OrderBy(pass => pass.Execution?.Order ?? 0).ToArray());
+        Passes = Array.AsReadOnly(ForgePassOrdering.Local(definition.Passes));
         if (Passes.Count == 0 || Passes.Count > 1024) throw new ArgumentException("Automatic pipelines require 1..1024 passes.");
         var names = new HashSet<string>(StringComparer.Ordinal);
         var available = new Dictionary<string,(bool Color,bool Depth,bool Stencil)>(StringComparer.Ordinal);
         var storedColors = new HashSet<(string,uint)>();
+        foreach (var target in targets.Values.Where(target => target.External))
+        {
+            available[target.Name] = (target.ColorFormats.Count > 0,target.DepthFormat != ForgeRenderTargetDepthFormat.None,
+                target.DepthFormat is ForgeRenderTargetDepthFormat.Depth24Stencil8 or ForgeRenderTargetDepthFormat.Depth32FloatStencil8);
+            for (uint index = 0; index < target.ColorFormats.Count; index++) storedColors.Add((target.Name,index));
+        }
         ShaderRenderTargetDefinition Find(string name) => targets.TryGetValue(name,out var target) ? target : throw new ArgumentException($"Unknown input render target '{name}'.");
         foreach (var pass in Passes)
         {
@@ -37,6 +43,8 @@ public sealed class ForgeRenderPipelinePlan
             var execution = pass.Execution ?? new ShaderPassExecution();
             execution.ToPassOptions().Validate();
             if (!Enum.IsDefined(execution.Draw)) throw new ArgumentException($"Invalid draw mode in '{pass.Name}'.");
+            if (!Enum.IsDefined(execution.Scope) || (execution.Scope == ShaderPassScope.GeometryBatch && execution.Draw != ShaderPassDrawMode.Scene))
+                throw new ArgumentException($"Invalid pass scope in '{pass.Name}'.");
             var target = execution.Target == "Window" ? null : Find(execution.Target);
             var compute = execution.Draw == ShaderPassDrawMode.Compute;
             if (compute)

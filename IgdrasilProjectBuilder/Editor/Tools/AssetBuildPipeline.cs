@@ -82,7 +82,7 @@ public sealed class AssetBuildPipeline
                 var bundleName = PackIntoBundle(packingContext, rootBundleName);
                 registry.AddItem(new AssetRegistry.Item(
                     guid,
-                    GetRegistryPath(relativePath),
+                    GetRegistryPath(relativePath, import),
                     import.Name,
                     $"{bundleName}.bin"));
             }
@@ -162,19 +162,19 @@ public sealed class AssetBuildPipeline
 
             registry.AddItem(new AssetRegistry.Item(
                 guid,
-                GetRegistryPath(relativePath),
+                GetRegistryPath(relativePath, import),
                 import.Name));
         }
 
         bundle.Serialize(Guid.Empty, registry);
     }
 
-    private static string GetRegistryPath(string path)
+    private static string GetRegistryPath(string path, AssetImportResult result)
     {
-        var extension = Path.GetExtension(path).ToLowerInvariant();
+        path = path.Replace('\\', '/');
         // Keep markup and styles distinct even when their file stems match.
-        return extension is ".itml" or ".html" or ".css"
-            ? path.Replace('\\', '/')
+        return result.Type == "text"
+            ? path
             : Path.ChangeExtension(path, null);
     }
 
@@ -230,7 +230,7 @@ public sealed class AssetBuildPipeline
     [
         new ContainerAssetImporter(),
         new AudioAssetImporter(),
-        new ShaderAssetImporter(),
+        new RuneShaderAssetImporter(),
         new CompiledShaderAssetImporter(),
         new ImageAssetImporter(),
         new TextAssetImporter(),

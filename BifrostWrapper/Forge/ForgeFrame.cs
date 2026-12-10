@@ -8,6 +8,11 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public sealed class ForgeFrame : ForgeObject
 {
     internal ForgeFrame(ulong handle, ForgeContext context) : base(handle, context) { }
+    /// <summary>Actual acquired swapchain image dimensions; never a requested logical window size.</summary>
+    public (uint Width,uint Height) Size
+    {
+        get { CheckUsable(); ForgeNative.Check(ForgeNative.FrameSize(Handle,out var width,out var height)); return (width,height); }
+    }
     /// <summary>Object ID captured by subsequent draws; zero denotes an unidentified draw. Material ID is assigned automatically.</summary>
     public uint ObjectId { get; private set; }
     /// <summary>Selects a stable entity or entity/mesh identity for subsequent draws.</summary>

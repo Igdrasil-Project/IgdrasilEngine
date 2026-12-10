@@ -58,15 +58,19 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         sourceBuilder.AppendLine();
 
         var compute = stage.Type == ShaderType.ComputeShader && pass.Execution?.Draw == ShaderPassDrawMode.Compute;
-        if ((pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null) && (stage.Type == ShaderType.FragmentShader || compute))
+        if ((pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null) && (stage.Type == ShaderType.FragmentShader || compute || request.UseForgeParameters))
         {
             sourceBuilder.AppendLine("[[vk::binding(2, 0)]] Sampler2D RuneDepth;");
             sourceBuilder.AppendLine("float RuneSampleDepth(float2 uv) { return RuneDepth.SampleLevel(uv, 0).r; }");
+            sourceBuilder.AppendLine("uint2 RuneDepthSize() { uint w,h; RuneDepth.GetDimensions(w,h); return uint2(w,h); }");
+            sourceBuilder.AppendLine("float2 RuneDepthTexelSize() { return 1.0 / float2(RuneDepthSize()); }");
         }
-        if ((pass.Execution is not null && stage.Type == ShaderType.FragmentShader) || compute)
+        if ((pass.Execution is not null && stage.Type == ShaderType.FragmentShader) || compute || request.UseForgeParameters)
         {
             sourceBuilder.AppendLine("[[vk::binding(1, 0)]] Sampler2D RuneColor;");
             sourceBuilder.AppendLine("float4 RuneSampleColor(float2 uv) { return RuneColor.SampleLevel(uv, 0); }");
+            sourceBuilder.AppendLine("uint2 RuneColorSize() { uint w,h; RuneColor.GetDimensions(w,h); return uint2(w,h); }");
+            sourceBuilder.AppendLine("float2 RuneColorTexelSize() { return 1.0 / float2(RuneColorSize()); }");
         }
 
         if (request.UseForgeParameters && !compute)
@@ -80,10 +84,21 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         {
             sourceBuilder.AppendLine("[[vk::binding(13, 0)]] Sampler2D<uint4> RuneIds;");
             sourceBuilder.AppendLine("uint2 RuneLoadIds(uint2 pixel) { return RuneIds.Load(int3(pixel, 0)).xy; }");
+            sourceBuilder.AppendLine("uint2 RuneIdsSize() { uint w,h; RuneIds.GetDimensions(w,h); return uint2(w,h); }");
+            sourceBuilder.AppendLine("float2 RuneIdsTexelSize() { return 1.0 / float2(RuneIdsSize()); }");
         }
         if (request.UseForgeParameters)
         {
-            sourceBuilder.AppendLine("[[vk::binding(14, 0)]] cbuffer RuneCameraParameters { float4 _RuneCameraPadding[15]; float4 _RuneCameraColumns[8]; };");
+            sourceBuilder.AppendLine("[[vk::binding(14, 0)]] cbuffer RuneCameraParameters { float4 _RuneCameraPadding[15]; float4 _RuneCameraColumns[8]; float4 _RuneViewportDimensions; float4 _RuneOutputDimensions; };");
+            sourceBuilder.AppendLine("static float4x4 RuneView = transpose(float4x4(_RuneCameraPadding[4], _RuneCameraPadding[5], _RuneCameraPadding[6], _RuneCameraPadding[7]));");
+            sourceBuilder.AppendLine("static float2 RuneViewportSize = _RuneViewportDimensions.xy;");
+            sourceBuilder.AppendLine("static float2 RuneInverseViewportSize = _RuneViewportDimensions.zw;");
+            sourceBuilder.AppendLine("static float2 RuneRenderTargetSize = _RuneOutputDimensions.xy;");
+            sourceBuilder.AppendLine("static float2 RuneTexelSize = _RuneOutputDimensions.zw;");
+            sourceBuilder.AppendLine("uint2 RuneTextureSize(Sampler2D t) { uint w,h; t.GetDimensions(w,h); return uint2(w,h); }");
+            sourceBuilder.AppendLine("uint2 RuneTextureSize(Sampler2D<uint4> t) { uint w,h; t.GetDimensions(w,h); return uint2(w,h); }");
+            sourceBuilder.AppendLine("float2 RuneTextureTexelSize(Sampler2D t) { return 1.0 / float2(RuneTextureSize(t)); }");
+            sourceBuilder.AppendLine("float2 RuneTextureTexelSize(Sampler2D<uint4> t) { return 1.0 / float2(RuneTextureSize(t)); }");
             sourceBuilder.AppendLine("static float4x4 RuneProjection = transpose(float4x4(_RuneCameraColumns[0], _RuneCameraColumns[1], _RuneCameraColumns[2], _RuneCameraColumns[3]));");
             sourceBuilder.AppendLine("static float4x4 RuneInverseProjection = transpose(float4x4(_RuneCameraColumns[4], _RuneCameraColumns[5], _RuneCameraColumns[6], _RuneCameraColumns[7]));");
             sourceBuilder.Append(new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings));

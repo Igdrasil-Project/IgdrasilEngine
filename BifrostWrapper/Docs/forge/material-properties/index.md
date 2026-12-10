@@ -163,7 +163,7 @@ Execute. Общие параметры нельзя менять внутри Ex
 | 4–11 | До 8 named Texture2D | Те же именованные samplers |
 | 12 | Draw identity UBO: Object/Material ID | Не используется |
 | 13 | `RuneIds` для InputIds | `RuneIds` для InputIds |
-| 14 | Автоматические RuneProjection/RuneInverseProjection | Матрицы камеры для размеров compute target |
+| 14 | Автоматические матрицы камеры и размеры | Матрицы камеры для размеров compute target |
 
 Каждый scalar/vector занимает 16 байт; NxN-матрица занимает N строк по 16 байт.
 Лимит числовых значений — 16 KiB, текстур — 8 на shader. Порядок объявления
@@ -172,8 +172,9 @@ Execute. Общие параметры нельзя менять внутри Ex
 Существующий `Bindings { Property Exposure -> uExposure }` создаёт alias для
 shader-кода, C# продолжает использовать имя `Exposure`. `Engine Projection` и
 `Engine InverseProjection` создают aliases автоматических матриц камеры; для
-них допустим `transpose`. Другие Engine bindings и transpose для Property aliases
-не поддерживаются этим Forge layout.
+них допустим `transpose`. Также доступны Engine View, ViewportSize, InverseViewportSize,
+RenderTargetSize и TexelSize. Transpose разрешён только матрицам.
+Другие Engine bindings и transpose для Property aliases не поддерживаются.
 
 `ForgeMaterialCompiler` и сборщик SPIR-V используют одинаковое понижение Rune.
 Properties, defaults и aliases сохраняются в SPIR-V-ассетах и asset bundle;

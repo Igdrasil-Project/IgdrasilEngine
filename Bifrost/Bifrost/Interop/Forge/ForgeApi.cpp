@@ -189,6 +189,10 @@ extern "C"
     int32_t bfForgeMinimizeWindow(uint64_t window, int32_t minimized) { return Guard([&] { Get<forge::RenderWindow>(window)->SetMinimized(minimized != 0); }); }
     int32_t bfForgeDrainWindowInput(uint64_t window, void* events, uint32_t capacity, uint32_t* count)
     { if (count) *count = 0; return Guard([&] { Require(count != nullptr, "Missing input event count."); Require(!capacity || events != nullptr, "Missing input event buffer."); *count = Get<forge::RenderWindow>(window)->DrainInput(static_cast<forge::detail::InputEvent*>(events), capacity); }); }
+    int32_t bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height)
+    {
+        return Guard([&] { Require(width && height,"Missing frame dimensions."); auto size = Get<forge::Frame>(frame)->Size(); *width=size[0]; *height=size[1]; });
+    }
     int32_t bfForgeBeginFrame(uint64_t window, uint64_t* result)
     {
         return Result(result,[&]() -> uint64_t

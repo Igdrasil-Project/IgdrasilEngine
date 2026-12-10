@@ -23,7 +23,7 @@ public partial class RuneShaderDefinition
         ForgeRenderTargetColorFormat[] colors = [ForgeRenderTargetColorFormat.Rgba8];
         var depth = ForgeRenderTargetDepthFormat.Depth32FloatStencil8;
         uint samples = 1, width = 0, height = 0; float scale = 1;
-        var storage = false;
+        var storage = false; var external = false;
         while (true)
         {
             var line = ReadNextContentLine(lines,ref index); if (line == "}") break;
@@ -37,6 +37,7 @@ public partial class RuneShaderDefinition
                 case "DepthFormat" when tokens.Length == 2: depth = StateEnum<ForgeRenderTargetDepthFormat>(tokens[1]); break;
                 case "Samples" when tokens.Length == 2: samples = uint.Parse(tokens[1],CultureInfo.InvariantCulture); break;
                 case "Storage" when tokens.Length == 2: storage = StateBool(tokens[1]); break;
+                case "External" when tokens.Length == 2: external = StateBool(tokens[1]); break;
                 case "Scale" when tokens.Length == 2: scale = float.Parse(tokens[1],CultureInfo.InvariantCulture); break;
                 case "Size" when tokens.Length == 2 && tokens[1] == "Viewport": width = height = 0; break;
                 case "Size" when tokens.Length == 3:
@@ -46,7 +47,7 @@ public partial class RuneShaderDefinition
                 default: throw new FormatException($"Invalid RenderTarget declaration `{line}`.");
             }
         }
-        return new ShaderRenderTargetDefinition(name,colors,depth,samples,width,height,scale,storage);
+        return new ShaderRenderTargetDefinition(name,colors,depth,samples,width,height,scale,storage) { External = external };
     }
 
     private static bool TryParseExecution(string line, ShaderPassExecution current, out ShaderPassExecution result)
@@ -58,6 +59,8 @@ public partial class RuneShaderDefinition
         {
             "Target" => current with { Target = value == "Window" ? "Window" : UnwrapQuotedString(value) },
             "Order" => current with { Order = int.Parse(value,CultureInfo.InvariantCulture) },
+            "Scope" => current with { Scope = StateEnum<ShaderPassScope>(value) },
+            "After" => current with { After = UnwrapQuotedString(value) },
             "Draw" => current with { Draw = StateEnum<ShaderPassDrawMode>(value) },
             "OutputColor" => current with { OutputColorIndex = uint.Parse(value,CultureInfo.InvariantCulture) },
             "InputDepth" => current with { InputDepth = UnwrapQuotedString(value) },
@@ -96,6 +99,7 @@ public partial class RuneShaderDefinition
     private static void WriteTarget(StringBuilder builder, ShaderRenderTargetDefinition target)
     {
         builder.AppendLine($"    RenderTarget \"{target.Name}\"\n    {{");
+        if (target.External) builder.AppendLine("        External On");
         builder.AppendLine(target.Width == 0 ? "        Size Viewport" : $"        Size {target.Width} {target.Height}");
         builder.AppendLine(FormattableString.Invariant($"        Scale {target.Scale:R}"));
         builder.AppendLine($"        ColorFormats {(target.ColorFormats.Count == 0 ? "None" : string.Join(" ",target.ColorFormats))}");
@@ -104,6 +108,8 @@ public partial class RuneShaderDefinition
 
     private static void WriteExecution(StringBuilder builder, ShaderPassExecution execution)
     {
+        if (execution.Scope != ShaderPassScope.Automatic) builder.AppendLine($"        Scope {execution.Scope}");
+        if (execution.After is not null) builder.AppendLine($"        After \"{execution.After}\"");
         builder.AppendLine($"        Target \"{execution.Target}\"\n        Order {execution.Order}\n        Draw {execution.Draw}");
         if (execution.Draw == ShaderPassDrawMode.Compute)
         {

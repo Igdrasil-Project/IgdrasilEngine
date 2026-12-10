@@ -8,6 +8,7 @@ public sealed class ForgeAssetCache : IDisposable
     private readonly Dictionary<string, ForgeMesh> _meshes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ForgeTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ForgeMaterial> _materials = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ForgeRenderPipeline> _pipelines = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     /// <summary>Registers an uploaded mesh. The cache takes ownership of the resource.</summary>
@@ -16,12 +17,16 @@ public sealed class ForgeAssetCache : IDisposable
     public void RegisterTexture(string key, ForgeTexture texture) => Register(_textures, key, texture);
     /// <summary>Registers a material. The cache takes ownership of the resource.</summary>
     public void RegisterMaterial(string key, ForgeMaterial material) => Register(_materials, key, material);
+    /// <summary>Registers a render pipeline. The cache takes ownership of the resource.</summary>
+    public void RegisterRenderPipeline(string key, ForgeRenderPipeline pipeline) => Register(_pipelines, key, pipeline);
     /// <summary>Gets a mesh, or null while the asset has not been uploaded.</summary>
     public ForgeMesh? GetMesh(string? key) => Get(_meshes, key);
     /// <summary>Gets a material, or null while the asset has not been uploaded.</summary>
     public ForgeMaterial? GetMaterial(string? key) => Get(_materials, key);
+    /// <summary>Gets a render pipeline, or null while the asset has not been uploaded.</summary>
+    public ForgeRenderPipeline? GetRenderPipeline(string? key) => Get(_pipelines, key);
 
-    private void Register<T>(Dictionary<string, T> resources, string key, T resource) where T : ForgeObject
+    private void Register<T>(Dictionary<string, T> resources, string key, T resource) where T : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -30,7 +35,7 @@ public sealed class ForgeAssetCache : IDisposable
         resources.Add(key, resource);
     }
 
-    private static T? Get<T>(IReadOnlyDictionary<string, T> resources, string? key) where T : ForgeObject =>
+    private static T? Get<T>(IReadOnlyDictionary<string, T> resources, string? key) where T : class, IDisposable =>
         !string.IsNullOrWhiteSpace(key) && resources.TryGetValue(key, out var resource) ? resource : null;
 
     /// <summary>Disposes every resource registered in the cache.</summary>
@@ -41,6 +46,7 @@ public sealed class ForgeAssetCache : IDisposable
         foreach (var resource in _meshes.Values) resource.Dispose();
         foreach (var resource in _textures.Values) resource.Dispose();
         foreach (var resource in _materials.Values) resource.Dispose();
-        _meshes.Clear(); _textures.Clear(); _materials.Clear();
+        foreach (var resource in _pipelines.Values) resource.Dispose();
+        _meshes.Clear(); _textures.Clear(); _materials.Clear(); _pipelines.Clear();
     }
 }

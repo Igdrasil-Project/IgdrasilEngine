@@ -33,6 +33,7 @@ namespace bifrost::forge
         Frame(const Frame&) = delete;
         Frame& operator=(const Frame&) = delete;
         explicit operator bool() const noexcept;
+        std::array<uint32_t,2> Size() const;
         void SetView(const RenderView& view);
         void SetDrawIdentity(uint32_t objectId, uint32_t materialId);
         void BeginPass(const RenderTarget* target = nullptr, const RenderPassOptions& options = {});

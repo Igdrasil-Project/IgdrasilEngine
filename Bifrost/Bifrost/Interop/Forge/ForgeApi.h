@@ -17,6 +17,7 @@ extern "C" {
 // ABI v1: opaque uint64 handles, NUL-terminated UTF-8 strings, fixed-width integers, float arrays.
 // Status 0 = success. No C++ exception crosses this interface. Inputs are copied.
 BF_FORGE_API uint32_t BF_FORGE_CALL bfForgeAbiVersion(void);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height);
 BF_FORGE_API const char* BF_FORGE_CALL bfForgeLastError(void);
 // Requires an opened window. UUID outputs are 16 raw Khronos bytes each. Flags:
 // 1 = exportable optimal-tiling RGBA8 UNORM sampled/storage image, 2 = exportable binary semaphore.

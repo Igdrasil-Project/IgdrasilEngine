@@ -12,10 +12,14 @@ public sealed class MeshRenderer : Component
     [NonSerialized] public ForgeMesh? Mesh;
     /// <summary>Material from the same Forge context as the mesh.</summary>
     [NonSerialized] public ForgeMaterial? Material;
+    /// <summary>Render Pipeline from the same Forge context as the mesh.</summary>
+    [NonSerialized] public ForgeRenderPipeline? Pipeline;
     /// <summary>Serializable mesh key resolved through the active Forge asset cache.</summary>
     [SerializableField] public string? MeshAsset;
     /// <summary>Serializable material key resolved through the active Forge asset cache.</summary>
     [SerializableField] public string? MaterialAsset;
+    /// <summary>Serializable render pipeline key resolved through the active Forge asset cache.</summary>
+    [SerializableField] public string? RenderPipelineAsset;
     /// <summary>Whether this component contributes draws.</summary>
     [SerializableField] public bool IsVisible = true;
     /// <summary>Whether this mesh has a separate Object ID or shares the entity's ID.</summary>

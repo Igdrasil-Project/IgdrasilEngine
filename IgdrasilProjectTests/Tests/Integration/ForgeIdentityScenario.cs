@@ -77,7 +77,13 @@ internal static class ForgeIdentityScenario
                 InputIds "Scene" 1
                 Draw Compute
                 Compute = """
-                void main(uint3 id : SV_DispatchThreadID) { RuneStore(id.xy,RuneLoadIds(id.xy)); }
+                void main(uint3 id : SV_DispatchThreadID)
+                {
+                    bool valid = all(RuneIdsSize() == RuneOutputSize()) &&
+                        all(RuneTextureSize(RuneIds) == RuneOutputSize()) &&
+                        all(abs(RuneIdsTexelSize()*float2(RuneOutputSize())-1)<0.00001);
+                    RuneStore(id.xy,valid ? RuneLoadIds(id.xy) : uint2(0xffffffffu,0xffffffffu));
+                }
                 """
             }
             Pass "Validate"

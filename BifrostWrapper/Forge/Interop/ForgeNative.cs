@@ -97,6 +97,8 @@ internal static unsafe class ForgeNative
     internal static extern int DrainWindowInput(ForgeSafeHandle window, ForgeNativeInputEvent* events, uint capacity, out uint count);
     [DllImport(Library, EntryPoint = "bfForgeBeginFrame", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int BeginFrame(ForgeSafeHandle window, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeFrameSize", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int FrameSize(ForgeSafeHandle frame, out uint width, out uint height);
     [DllImport(Library, EntryPoint = "bfForgeCreateMesh", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateMesh(ForgeSafeHandle context, ForgeVertex* vertices, ulong vertexCount, uint* indices, ulong indexCount, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateTexture", CallingConvention = Convention, ExactSpelling = true)]

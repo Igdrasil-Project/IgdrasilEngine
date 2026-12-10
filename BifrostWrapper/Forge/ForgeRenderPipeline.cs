@@ -3,11 +3,12 @@ using IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
 /// <summary>Owns materials/targets and queues an entire shader's pass schedule. Dispose on the creating rendering thread.</summary>
-public sealed class ForgeRenderPipeline : IDisposable
+public sealed partial class ForgeRenderPipeline : IDisposable
 {
     private readonly ForgeContext _context;
     private readonly Dictionary<string,ForgeMaterial> _materials = new(StringComparer.Ordinal);
     private readonly Dictionary<string,ForgeComputeProgram> _computePrograms = new(StringComparer.Ordinal);
+    private HashSet<ForgeRenderTarget> _ownedTargets = [];
     private Dictionary<string,ForgeRenderTarget> _targets = new(StringComparer.Ordinal);
     private Dictionary<(string,uint),ForgeTexture> _colors = [];
     private Dictionary<string,ForgeTexture> _depths = new(StringComparer.Ordinal);
@@ -64,6 +65,18 @@ public sealed class ForgeRenderPipeline : IDisposable
     /// <param name="view">Camera/clear color; default ForgeView when omitted.</param>
     /// <exception cref="InvalidOperationException">Execution is recursive or the required scene callback is absent.</exception>
     public void Execute(ForgeFrame frame, uint width, uint height, Action<ForgePassContext>? drawScene = null, ForgeTexture? texture = null, ForgeView? view = null)
+        => ExecuteWithTargets(frame,width,height,null,drawScene,texture,view);
+
+    /// <summary>Executes a standalone pipeline with explicit borrowed External On targets. The caller retains ownership.</summary>
+    /// <param name="frame">Acquired frame.</param>
+    /// <param name="width">Effective viewport width.</param>
+    /// <param name="height">Effective viewport height.</param>
+    /// <param name="targets">Imported bindings matching declarations exactly, or null when no imports exist.</param>
+    /// <param name="drawScene">Object drawing callback.</param>
+    /// <param name="texture">Optional default sampled color.</param>
+    /// <param name="view">Camera.</param>
+    public void ExecuteWithTargets(ForgeFrame frame, uint width, uint height, IReadOnlyDictionary<string,ForgeRenderTarget>? targets,
+        Action<ForgePassContext>? drawScene = null, ForgeTexture? texture = null, ForgeView? view = null)
     {
         Check(); ArgumentNullException.ThrowIfNull(frame); frame.CheckUsable();
         if (!ReferenceEquals(frame.Context,_context)) throw new ArgumentException("Frame belongs to a different Forge context.");
@@ -71,37 +84,15 @@ public sealed class ForgeRenderPipeline : IDisposable
         if (drawScene is null && Plan.Passes.Any(pass => (pass.Execution?.Draw ?? ShaderPassDrawMode.Scene) == ShaderPassDrawMode.Scene))
             throw new InvalidOperationException("A Scene pass requires a drawing callback.");
         if (texture is not null) { texture.CheckUsable(); if (!ReferenceEquals(texture.Context,_context)) throw new ArgumentException("Default texture belongs to a different context."); }
-        ApplyParameters();
-        Resize(width,height);
+        if (Plan.Passes.Any(pass => pass.Execution?.After is { } after && after.Contains('/') && !Plan.Passes.Any(item => item.Name == after)))
+            throw new InvalidOperationException("Cross-pipeline dependencies require ForgeRenderSchedule.");
+        Prepare(width,height,targets);
         var started = false; var previousObjectId = frame.ObjectId; _executing = true;
         try
         {
             foreach (var pass in Plan.Passes)
             {
-                frame.SetObjectId(0);
-                var execution = pass.Execution ?? new ShaderPassExecution();
-                frame.SetView(view ?? new ForgeView());
-                if (execution.Draw == ShaderPassDrawMode.Compute)
-                {
-                    var target = _targets[execution.Target];
-                    static uint Groups(uint size, uint threads) => checked((uint)(((ulong)size + threads - 1) / threads));
-                    frame.Dispatch(_computePrograms[pass.Name!],target,
-                        execution.DispatchAuto ? Groups(target.Options.Width,execution.ThreadsX) : execution.GroupsX,
-                        execution.DispatchAuto ? Groups(target.Options.Height,execution.ThreadsY) : execution.GroupsY,
-                        execution.DispatchAuto ? 1u : execution.GroupsZ,execution.OutputColorIndex,
-                        execution.InputColor is null ? texture ?? _white! : _colors[(execution.InputColor,execution.InputColorIndex)],
-                        execution.InputDepth is null ? null : _depths[execution.InputDepth],
-                        execution.InputIds is null ? null : _colors[(execution.InputIds,execution.InputIdsIndex)]);
-                    started = true; continue;
-                }
-                var material = _materials[pass.Name!];
-                material.SetTexture(execution.InputColor is null ? texture ?? _white! : _colors[(execution.InputColor,execution.InputColorIndex)]);
-                if (execution.InputDepth is not null) material.SetDepthTexture(_depths[execution.InputDepth]);
-                if (execution.InputIds is not null) material.SetIdTexture(_colors[(execution.InputIds,execution.InputIdsIndex)]);
-                frame.BeginPass(execution.Target == "Window" ? null : _targets[execution.Target],execution.ToPassOptions()); started = true;
-                if (execution.Draw == ShaderPassDrawMode.Fullscreen) frame.Draw(_fullscreen!,material);
-                else drawScene!(new ForgePassContext(pass.Name!,frame,material));
-                frame.EndPass();
+                started = true; ExecutePass(frame,pass,drawScene,texture,view);
             }
         }
         catch { if (started && !frame.IsDisposed) frame.Cancel(); throw; }
@@ -128,16 +119,34 @@ public sealed class ForgeRenderPipeline : IDisposable
     /// <summary>Reads exact uint texels of a named integer attachment after presentation.</summary>
     public uint[] ReadColorUint32(string name, uint index = 0) { Check(); return _targets[name].ReadColorUint32(index); }
 
-    private void Resize(uint width, uint height)
+    private void Resize(uint width, uint height, IReadOnlyDictionary<string,ForgeRenderTarget>? bindings)
     {
         if (width == 0 || height == 0) throw new ArgumentOutOfRangeException(nameof(width));
-        if (_width == width && _height == height) return;
+        var imports = Plan.RenderTargets.Where(target => target.External).ToArray();
+        if ((bindings?.Count ?? 0) != imports.Length) throw new ArgumentException("External target bindings must match declarations exactly.");
+        foreach (var declaration in imports)
+        {
+            if (bindings is null || !bindings.TryGetValue(declaration.Name,out var bound))
+                throw new ArgumentException($"Missing external target '{declaration.Name}'.");
+            bound.CheckUsable();
+            if (!ReferenceEquals(bound.Context,_context)) throw new ArgumentException("External target belongs to another context.");
+            var expected = declaration.GetOptions(width,height); var actual = bound.Options;
+            if (expected.Width != actual.Width || expected.Height != actual.Height || expected.Samples != actual.Samples ||
+                expected.DepthFormat != actual.DepthFormat || expected.Storage != actual.Storage || !expected.GetColorFormats().SequenceEqual(actual.GetColorFormats()))
+                throw new ArgumentException($"External target '{declaration.Name}' has incompatible dimensions or attachments.");
+        }
+        if (_width == width && _height == height && imports.All(target => _targets.TryGetValue(target.Name,out var previous) && ReferenceEquals(previous,bindings![target.Name]))) return;
         var replacements = new Dictionary<string,ForgeRenderTarget>(StringComparer.Ordinal);
+        var owned = new HashSet<ForgeRenderTarget>();
         var colors = new Dictionary<(string,uint),ForgeTexture>();
         var depths = new Dictionary<string,ForgeTexture>(StringComparer.Ordinal);
         try
         {
-            foreach (var target in Plan.RenderTargets) replacements.Add(target.Name,_context.CreateRenderTarget(target.GetOptions(width,height)));
+            foreach (var target in Plan.RenderTargets)
+            {
+                var resource = target.External ? bindings![target.Name] : _context.CreateRenderTarget(target.GetOptions(width,height));
+                replacements.Add(target.Name,resource); if (!target.External) owned.Add(resource);
+            }
             foreach (var pass in Plan.Passes)
             {
                 var execution = pass.Execution;
@@ -152,9 +161,9 @@ public sealed class ForgeRenderPipeline : IDisposable
         catch
         {
             foreach (var texture in colors.Values) texture.Dispose(); foreach (var texture in depths.Values) texture.Dispose();
-            foreach (var target in replacements.Values) target.Dispose(); throw;
+            foreach (var target in owned) target.Dispose(); throw;
         }
-        ReleaseTargets(); _targets = replacements; _colors = colors; _depths = depths; _width = width; _height = height;
+        ReleaseTargets(); _ownedTargets = owned; _targets = replacements; _colors = colors; _depths = depths; _width = width; _height = height;
     }
 
     private void Check() { _context.CheckUsable(); ObjectDisposedException.ThrowIf(_disposed,this); }
@@ -162,7 +171,7 @@ public sealed class ForgeRenderPipeline : IDisposable
     {
         foreach (var texture in _colors.Values) texture.Dispose(); _colors.Clear();
         foreach (var texture in _depths.Values) texture.Dispose(); _depths.Clear();
-        foreach (var target in _targets.Values) target.Dispose(); _targets.Clear();
+        foreach (var target in _ownedTargets) target.Dispose(); _ownedTargets.Clear(); _targets.Clear();
     }
     /// <summary>Releases owned handles; previously queued GPU frames retain their resource snapshots.</summary>
     public void Dispose()

@@ -23,6 +23,8 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
     [SerializableField] public float Scale { get; private set; } = 1;
     /// <summary>Enables compute writes to single-sample color attachments.</summary>
     [SerializableField] public bool Storage { get; private set; }
+    /// <summary>Requires an explicitly supplied, non-owned target instead of allocating a pipeline-local image.</summary>
+    [SerializableField] public bool External { get; init; }
 
     private ShaderRenderTargetDefinition() { }
 
@@ -75,14 +77,14 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
 
     /// <inheritdoc />
     public bool Equals(ShaderRenderTargetDefinition? other) => other is not null && Name == other.Name && Width == other.Width && Height == other.Height
-        && Scale == other.Scale && Storage == other.Storage && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors);
+        && Scale == other.Scale && Storage == other.Storage && External == other.External && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors);
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ShaderRenderTargetDefinition other && Equals(other);
     /// <inheritdoc />
     public override int GetHashCode()
     {
         var hash = new HashCode(); hash.Add(Name); hash.Add(Width); hash.Add(Height); hash.Add(Scale); hash.Add(DepthFormat); hash.Add(Samples);
-        hash.Add(Storage);
+        hash.Add(Storage); hash.Add(External);
         foreach (var color in _colors) hash.Add(color); return hash.ToHashCode();
     }
 }

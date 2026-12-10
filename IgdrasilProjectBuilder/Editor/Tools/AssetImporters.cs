@@ -2,11 +2,10 @@ using System.Globalization;
 using IgdrasilEngine.Engine.Audio;
 using IgdrasilEngine.Engine.Graphics.Structures;
 using IgdrasilEngine.Engine.Graphics.Structures.Shaders;
-using IgdrasilEngine.Engine.IO.AssetBundle.Serializers;
 using IgdrasilEngine.Engine.IO.Assets;
-using IgdrasilEngine.Engine.Loaders;
 using SharpFont;
 using YamlDotNet.RepresentationModel;
+using RawImage = IgdrasilEngine.Engine.Bifrost.Primitives.Image.RawImage;
 
 namespace IgdrasilEngine.Editor.Tools;
 
@@ -20,7 +19,7 @@ internal sealed class ContainerAssetImporter : IAssetImporter
         var data = File.ReadAllBytes(context.SourcePath);
         var container = AssetPacker.GetAssetBundleSerializer(context.Properties).Deserialize(data)
                         ?? throw new NullReferenceException("File not deserialized!");
-        return new AssetImportResult(container, context.CurrentName);
+        return new AssetImportResult(container, context.CurrentName, "container");
     }
 }
 
@@ -35,7 +34,7 @@ internal sealed class AudioAssetImporter : IAssetImporter
         var codec = Enum.Parse<AudioAsset.Codec>((context.Properties["Codec"] as YamlScalarNode)?.Value!);
         return new AssetImportResult(
             new AudioAsset(image, codec, codecValue => ReadCodecParameters(context.Properties, codecValue.ToString())),
-            context.CurrentName);
+            context.CurrentName,"audio");
     }
 
     private static int[] ReadCodecParameters(YamlMappingNode properties, string key)
@@ -54,29 +53,29 @@ internal sealed class AudioAssetImporter : IAssetImporter
     }
 }
 
-internal sealed class ShaderAssetImporter : IAssetImporter
-{
-    public bool CanImport(AssetImportContext context) =>
-        context.AssetType.Equals("shader", StringComparison.OrdinalIgnoreCase);
-
-    public AssetImportResult Import(AssetImportContext context)
-    {
-        if (context.VulkanShaderCompiler is not null)
-        {
-            var shader = VulkanShaderAssetPrecompiler.Compile(context.SourcePath, context.VulkanShaderCompiler);
-            return new AssetImportResult(shader, shader.Name ?? context.CurrentName);
-        }
-        var asset = new ShaderProgram(context.SourcePath);
-        var name = asset.Name ?? context.CurrentName;
-        if (!context.CompileShaders)
-            return new AssetImportResult(asset, name);
-
-        if (context.GraphicsApi is null)
-            throw new InvalidOperationException("Shader compilation requires an initialized graphics API.");
-
-        return new AssetImportResult(CompiledShaderProgram.Compile(context.GraphicsApi, asset.Scripts), name);
-    }
-}
+// internal sealed class ShaderAssetImporter : IAssetImporter
+// {
+//     public bool CanImport(AssetImportContext context) =>
+//         context.AssetType.Equals("shader", StringComparison.OrdinalIgnoreCase);
+//
+//     public AssetImportResult Import(AssetImportContext context)
+//     {
+//         if (context.VulkanShaderCompiler is not null)
+//         {
+//             var shader = VulkanShaderAssetPrecompiler.Compile(context.SourcePath, context.VulkanShaderCompiler);
+//             return new AssetImportResult(shader, shader.Name ?? context.CurrentName,"shader");
+//         }
+//         var asset = new ShaderProgram(context.SourcePath);
+//         var name = asset.Name ?? context.CurrentName;
+//         if (!context.CompileShaders)
+//             return new AssetImportResult(asset, name,"shader");
+//
+//         if (context.GraphicsApi is null)
+//             throw new InvalidOperationException("Shader compilation requires an initialized graphics API.");
+//
+//         return new AssetImportResult(CompiledShaderProgram.Compile(context.GraphicsApi, asset.Scripts), name,"shader");
+//     }
+// }
 
 internal sealed class CompiledShaderAssetImporter : IAssetImporter
 {
@@ -86,7 +85,7 @@ internal sealed class CompiledShaderAssetImporter : IAssetImporter
     public AssetImportResult Import(AssetImportContext context)
     {
         using var stream = File.OpenRead(context.SourcePath);
-        return new AssetImportResult(new CompiledShaderProgram(stream), context.CurrentName);
+        return new AssetImportResult(new CompiledShaderProgram(stream), context.CurrentName, "compiled shader");
     }
 }
 
@@ -102,7 +101,7 @@ internal sealed class ImageAssetImporter : IAssetImporter
         var codec = Enum.Parse<ImageAsset.Codec>((context.Properties["Codec"] as YamlScalarNode)?.Value ?? nameof(ImageAsset.Codec.NIC));
         return new AssetImportResult(
             new ImageAsset(image, codec, codecValue => ReadCodecParameters(context.Properties, codecValue.ToString())),
-            context.CurrentName);
+            context.CurrentName, "image");
     }
 
     private static int[] ReadCodecParameters(YamlMappingNode properties, string key)
@@ -127,7 +126,7 @@ internal sealed class TextAssetImporter : IAssetImporter
         context.AssetType.Equals("text", StringComparison.OrdinalIgnoreCase);
 
     public AssetImportResult Import(AssetImportContext context) =>
-        new(new TextAsset(File.ReadAllText(context.SourcePath)), context.CurrentName);
+        new(new TextAsset(File.ReadAllText(context.SourcePath)), context.CurrentName, "text");
 }
 
 internal sealed class CodeAssetImporter : IAssetImporter
@@ -138,9 +137,9 @@ internal sealed class CodeAssetImporter : IAssetImporter
     public AssetImportResult Import(AssetImportContext context)
     {
         if (!context.PackCode)
-            return new AssetImportResult(null, context.CurrentName);
+            return new AssetImportResult(null, context.CurrentName, "code");
 
-        return new AssetImportResult(new CodeAsset(File.ReadAllText(context.SourcePath)), context.CurrentName);
+        return new AssetImportResult(new CodeAsset(File.ReadAllText(context.SourcePath)), context.CurrentName, "code");
     }
 }
 
@@ -153,7 +152,7 @@ internal sealed class FontAssetImporter : IAssetImporter
     {
         var target = Enum.Parse<LoadTarget>(ReadOption(context.Properties, "Render") ?? nameof(LoadTarget.Normal), ignoreCase: true);
         var size = float.Parse(ReadOption(context.Properties, "Size") ?? "26.6", CultureInfo.InvariantCulture);
-        return new AssetImportResult(new FontAsset(File.ReadAllBytes(context.SourcePath), target, size), context.CurrentName);
+        return new AssetImportResult(new FontAsset(File.ReadAllBytes(context.SourcePath), target, size), context.CurrentName, "font");
     }
 
     private static string? ReadOption(YamlMappingNode properties, string name) =>
@@ -168,5 +167,5 @@ internal sealed class BinaryAssetImporter : IAssetImporter
         context.AssetType.Equals("binary", StringComparison.OrdinalIgnoreCase);
 
     public AssetImportResult Import(AssetImportContext context) =>
-        new(new BinaryAsset(File.ReadAllBytes(context.SourcePath)), context.CurrentName);
+        new(new BinaryAsset(File.ReadAllBytes(context.SourcePath)), context.CurrentName, "binary");
 }

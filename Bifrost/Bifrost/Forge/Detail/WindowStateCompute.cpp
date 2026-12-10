@@ -39,6 +39,8 @@ namespace bifrost::forge::detail
         begin.memoryBarriers = {{AccessFlags::MemoryWrite,AccessFlags::ShaderRead}};
         auto& parameters = PrepareParameters(slot.computeParameters,index,pass.parameters);
         FrameUniforms cameraData{}; cameraData.camera = CameraUniforms::From(pass.view,pass.target->description.width,pass.target->description.height);
+        cameraData.view = pass.view.view;
+        cameraData.camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
         auto& cameraBuffer = WriteUniform(slot.computeCameras,index,&cameraData,sizeof(cameraData));
         BufferMemoryBarrier uniformBarrier{}; uniformBarrier.buffer = &parameters; uniformBarrier.size = parameters.getProperties().size;
         uniformBarrier.sourceAccess = AccessFlags::HostWrite; uniformBarrier.destinationAccess = AccessFlags::UniformRead;

@@ -17,6 +17,11 @@ internal static class ForgeAutomaticCameraScenario
         {
             float4 coefficients = float4(Projection[0][0],Projection[1][1],Projection[2][2],Projection[2][3]);
             bool valid = all(abs(coefficients-ExpectedCamera) < 0.00001);
+            valid = valid && all(abs(float4(RuneViewportSize,RuneRenderTargetSize)-ExpectedDimensions) < 0.001);
+            valid = valid && all(abs(RuneInverseViewportSize*RuneViewportSize-1) < 0.00001);
+            valid = valid && all(abs(RuneTexelSize*RuneRenderTargetSize-1) < 0.00001);
+            valid = valid && abs(RuneView[0][3]-ExpectedView) < 0.00001;
+            valid = valid && all(RuneColorSize() == uint2(1,1)) && all(RuneColorTexelSize() == float2(1,1));
             for (int column = 0; column < 4; column++)
             {
                 float4 basis = float4(0,0,0,0); basis[column] = 1;
@@ -44,7 +49,8 @@ internal static class ForgeAutomaticCameraScenario
         """;
 
     internal static RuneShaderDefinition Definition() => new("AutomaticCamera",
-        [new(ShaderPropertyType.Vector4,"ExpectedCamera","(0,0,0,0)")],
+        [new(ShaderPropertyType.Vector4,"ExpectedCamera","(0,0,0,0)"),new(ShaderPropertyType.Vector4,"ExpectedDimensions","(0,0,0,0)"),
+            new(ShaderPropertyType.Float,"ExpectedView","0")],
         [new(ShaderBindingSourceKind.Engine,"Projection","Projection"),new(ShaderBindingSourceKind.Engine,"InverseProjection","InverseProjection")],
         [
             Graphics("Scene","Scaled",ShaderPassDrawMode.Scene),
@@ -64,7 +70,7 @@ internal static class ForgeAutomaticCameraScenario
     internal static void Run(string compilerPath)
     {
         var errors = new ConcurrentQueue<string>();
-        ForgeLogging.SetCallback(message => { if (message.Level >= ForgeLogLevel.Error) errors.Enqueue(message.Message); });
+        ForgeLogging.SetCallback(message => { ForgeValidationOutput.Write(message); if (message.Level >= ForgeLogLevel.Error) errors.Enqueue(message.Message); });
         try { RunCore(compilerPath); }
         finally { ForgeLogging.SetCallback(null); }
         if (!errors.IsEmpty) throw new InvalidOperationException(string.Join("\n",errors.Distinct().Take(8)));
@@ -96,15 +102,19 @@ internal static class ForgeAutomaticCameraScenario
             using var pipeline = context.CreateRenderPipeline(precompiled ? compiled : shader,precompiled ? VulkanShaderCompilerLibraryFactory.CreateForgeCompiler("missing-slangc") : compiler);
             foreach (var size in new (uint Width,uint Height)[] { (40,30),(43,17),(43,17) })
             {
-                var view = new ForgeView { VerticalFieldOfView = size.Width == 40 ? .7f : 1.2f, NearPlane = .2f, FarPlane = 40 };
-                var sceneView = view with { VerticalFieldOfView = .4f, NearPlane = .05f, FarPlane = 250 };
+                var view = new ForgeView { VerticalFieldOfView = size.Width == 40 ? .7f : 1.2f, NearPlane = .2f, FarPlane = 40,
+                    View = new(1,0,0,.2f, 0,1,0,0, 0,0,1,0, 0,0,0,1) };
+                var sceneView = view with { VerticalFieldOfView = .4f, NearPlane = .05f, FarPlane = 250,
+                    View = new(1,0,0,.3f, 0,1,0,0, 0,0,1,0, 0,0,0,1) };
+                using var frame = window.BeginFrame() ?? throw new InvalidOperationException("No automatic camera frame.");
                 foreach (var pass in shader.Passes)
                 {
                     var target = shader.RenderTargets.Single(target => target.Name == pass.Execution!.Target).GetOptions(size.Width,size.Height);
                     var projection = (pass.Name == "Scene" ? sceneView : view).GetProjection(target.Width,target.Height);
                     pipeline.GetParameters(pass.Name!).SetVector("ExpectedCamera",new FVector4(projection.M00,projection.M11,projection.M22,projection.M23));
+                    pipeline.GetParameters(pass.Name!).SetVector("ExpectedDimensions",new FVector4(frame.Size.Width,frame.Size.Height,target.Width,target.Height));
+                    pipeline.GetParameters(pass.Name!).SetFloat("ExpectedView",pass.Name == "Scene" ? .3f : .2f);
                 }
-                using var frame = window.BeginFrame() ?? throw new InvalidOperationException("No automatic camera frame.");
                 pipeline.Execute(frame,size.Width,size.Height,pass =>
                 {
                     pass.Frame.Draw(mesh,pass.Material);

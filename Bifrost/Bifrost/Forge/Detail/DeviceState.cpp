@@ -28,8 +28,8 @@ namespace bifrost::forge::detail
         {
             DescriptorSetLayoutProperties p{};
             p.bindings = {{0, DescriptorType::UniformBuffer, 1, ShaderStageFlags::Vertex | ShaderStageFlags::Fragment},
-                {1, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Fragment},
-                {2, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Fragment}};
+                {1, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Vertex | ShaderStageFlags::Fragment},
+                {2, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Vertex | ShaderStageFlags::Fragment}};
             p.bindings.push_back({3,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             for (uint32_t i = 4; i < 12; ++i) p.bindings.push_back({i,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({12,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});

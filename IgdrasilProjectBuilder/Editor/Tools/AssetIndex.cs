@@ -216,14 +216,18 @@ public sealed class AssetIndex
                 properties.Add("Content", "Scene");
                 SetContainerProperties(path, properties);
                 break;
-            case ".lang":
-                properties.Add("Content", "Localization");
-                SetContainerProperties(path, properties);
-                break;
+            // TODO: Currently rewriting localization core
+            // case ".lang":
+            //     properties.Add("Content", "Localization");
+            //     SetContainerProperties(path, properties);
+            //     break;
             case ".asset":
                 SetContainerProperties(path, properties);
                 break;
             case ".shader":
+            case ".rune":
+            case ".vsh":
+            case ".fsh":
                 properties.Add("Type", "Shader");
                 break;
             case ".csh":
@@ -255,6 +259,7 @@ public sealed class AssetIndex
             case ".html":
             case ".itml":
             case ".css":
+            case ".icss":
                 properties.Add("Type", "Text");
                 break;
             case ".xml":

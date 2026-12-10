@@ -24,6 +24,7 @@ namespace bifrost::forge
     Frame::operator bool() const noexcept
     { return _window && !_window->closed && _window->active && _window->current.serial == _serial; }
     void Frame::CheckActive() const { if (!bool(*this)) throw std::logic_error("Forge frame is empty, stale or already completed."); }
+    std::array<uint32_t,2> Frame::Size() const { CheckActive(); return {_window->current.width,_window->current.height}; }
     void Frame::Cancel() noexcept
     {
         if (_window) _window->Cancel(_serial);

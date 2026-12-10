@@ -158,7 +158,8 @@ namespace bifrost::forge::detail
             if (pass.compute) continue;
             const auto w = pass.target ? pass.target->description.width : current.width;
             const auto h = pass.target ? pass.target->description.height : current.height;
-            const auto camera = CameraUniforms::From(pass.view,w,h);
+            auto camera = CameraUniforms::From(pass.view,w,h);
+            camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
             for (size_t i = pass.first; i < pass.first + pass.count; ++i)
             {
                 FrameUniforms data{draws[i].transform,pass.view.view,camera.projection,draws[i].color,draws[i].uvTransform,draws[i].identity,camera};

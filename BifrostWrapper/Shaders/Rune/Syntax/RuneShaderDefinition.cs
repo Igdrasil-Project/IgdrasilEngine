@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using IgdrasilEngine.Engine.Attributes;
 using IgdrasilEngine.Engine.Bifrost.Enums;
 using IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 using IgdrasilEngine.Engine.Bifrost.Shaders.Models;
@@ -11,10 +12,12 @@ namespace IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 /// </summary>
 public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IShaderDefinitionSource
 {
-    private readonly List<ShaderPropertyDefinition> _properties;
-    private readonly List<ShaderBindingDefinition> _bindings;
-    private readonly List<ShaderPassDefinition> _passes;
-    private readonly List<ShaderRenderTargetDefinition> _renderTargets;
+    [SerializableField] private readonly List<ShaderPropertyDefinition> _properties;
+    [SerializableField] private readonly List<ShaderBindingDefinition> _bindings;
+    [SerializableField] private readonly List<ShaderPassDefinition> _passes;
+    [SerializableField] private readonly List<ShaderRenderTargetDefinition> _renderTargets;
+
+    private RuneShaderDefinition() : this(null,[],[],[],[]) { }
 
     /// <summary>
     /// Initializes a new Rune shader definition from passes only.
@@ -72,7 +75,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     /// <summary>
     /// Gets the shader name.
     /// </summary>
-    public string? Name { get; }
+    [SerializableField] public string? Name { get; private set; }
 
     /// <inheritdoc />
     public IReadOnlyList<ShaderPropertyDefinition> Properties => _properties;

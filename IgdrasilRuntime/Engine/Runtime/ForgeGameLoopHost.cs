@@ -58,7 +58,7 @@ internal sealed class ForgeGameLoopHost(Func<ForgeContext> factory, ForgeWindowO
 
     public void Dispose()
     {
-        try { _window?.Dispose(); }
+        try { _renderer.Dispose(); _window?.Dispose(); }
         finally { _input = null; _window = null; _context?.Dispose(); _context = null; }
     }
 }

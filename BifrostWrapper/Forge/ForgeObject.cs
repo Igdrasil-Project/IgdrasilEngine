@@ -6,7 +6,8 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public abstract class ForgeObject : IDisposable
 {
     internal ForgeSafeHandle Handle { get; }
-    internal ForgeContext? Context { get; }
+    /// <summary>Owning graphics context; null only for a root ForgeContext itself.</summary>
+    public ForgeContext? Context { get; }
     internal int ThreadId { get; }
     /// <summary>Whether this managed handle has been disposed.</summary>
     public bool IsDisposed => Handle.IsClosed;
