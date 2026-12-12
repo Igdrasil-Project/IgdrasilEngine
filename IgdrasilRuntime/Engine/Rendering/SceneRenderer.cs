@@ -34,6 +34,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         if (scene is null) return new(null, Array.Empty<SceneRenderItem>());
         var items = new List<SceneRenderItem>();
+        var lights = new List<ForgeLightData>();
         var collections = new HashSet<Collection>(ReferenceEqualityComparer.Instance);
         var entities = new HashSet<Entity>(ReferenceEqualityComparer.Instance);
         SceneCamera? selected = null;
@@ -54,7 +55,8 @@ public sealed partial class SceneRenderer : IDisposable
                 NearPlane = selected.NearPlane, FarPlane = selected.FarPlane, ClearColor = selected.BackgroundColor
             };
         }
-        return new(view, items.ToArray()) { Camera = selected };
+        return new(view, items.ToArray()) { Camera = selected,
+            Lighting = new(scene.Environment.AmbientColor,scene.Environment.AmbientIntensity,lights.ToArray()) };
 
         void Visit(Collection collection)
         {
@@ -64,13 +66,16 @@ public sealed partial class SceneRenderer : IDisposable
                 if (!entity.IsActive || !entities.Add(entity)) continue;
                 var transform = entity.GetComponent<FTransform3D>();
                 if (transform is null) continue;
+                var worldTransform = transform.ToMatrix();
+                foreach (var light in entity.GetComponents<SceneLight>())
+                    if (light.Enabled) lights.Add(SceneLightingSnapshot.Capture(light,worldTransform));
                 foreach (var camera in entity.GetComponents<SceneCamera>())
                     if (camera.IsActive && (selected is null || camera.Priority > selected.Priority))
                     { selected = camera; cameraTransform = transform; }
                 var renderers = entity.GetComponents<MeshRenderer>().ToArray();
                 AssignMeshIndices(entity,renderers);
                 foreach (var renderer in renderers)
-                    if (renderer.IsVisible) items.Add(new(entity, renderer, transform.ToMatrix()));
+                    if (renderer.IsVisible) items.Add(new(entity, renderer, worldTransform));
             }
             foreach (var child in collection.Collections.Values) Visit(child);
         }
@@ -92,7 +97,9 @@ public sealed partial class SceneRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(frame);
         ObjectDisposedException.ThrowIf(_disposed,this);
+        _compositionSteps.Clear();
         var snapshot = Capture(scene);
+        frame.SetLighting(snapshot.Lighting.ActiveLights.Span,snapshot.Lighting.AmbientColor,snapshot.Lighting.AmbientIntensity);
         frame.SetView(snapshot.View ?? new ForgeView());
         if (snapshot.View is null) return 0;
         var draws = 0;
@@ -117,24 +124,34 @@ public sealed partial class SceneRenderer : IDisposable
         var effects = snapshot.Camera!.PostProcessing.ToArray();
         ValidateEffects(effects);
         var target = output;
-        if (effects.Length > 0)
+        var hasEffects = effects.Any(effect => effect.Enabled);
+        if (hasEffects)
         {
-            PrepareTargets(frame.Context!,size.Item1,size.Item2,snapshot.Camera.RenderScale);
+            PrepareTargets(frame.Context!,size.Item1,size.Item2,snapshot.Camera.RenderScale,snapshot.Camera.SceneColorFormat);
             target = _sceneTargets!.Scene;
         }
         var schedule = new ForgeRenderSchedule { GeometryTarget = target };
-        if (direct.Count > 0 || effects.Length > 0 || pipelines.Count == 0) schedule.Geometry = destination => { foreach (var draw in direct) draw(destination); };
+        if (direct.Count > 0 || hasEffects || pipelines.Count == 0) schedule.Geometry = destination => { foreach (var draw in direct) draw(destination); };
         foreach (var (pipeline,objects) in pipelines)
         {
-            if (effects.Length > 0 && pipeline.Plan.Passes.Any(pass => (pass.Execution?.Draw ?? Bifrost.Primitives.Shaders.ShaderPassDrawMode.Scene) != Bifrost.Primitives.Shaders.ShaderPassDrawMode.Scene ||
+            if (hasEffects && pipeline.Plan.Passes.Any(pass => (pass.Execution?.Draw ?? Bifrost.Primitives.Shaders.ShaderPassDrawMode.Scene) != Bifrost.Primitives.Shaders.ShaderPassDrawMode.Scene ||
                 (pass.Execution?.Target ?? "Window") != "Window"))
                 throw new InvalidOperationException("Camera effects require direct materials or Window-target geometry pipelines. Keep combined legacy pipelines standalone.");
             schedule.Submit(new(pipeline.SchedulingKey, pipeline,objects) { WindowTarget = target });
         }
         schedule.PassExecuted += key => PassExecuted?.Invoke(key);
-        var viewport = effects.Length > 0 ? (_sceneTargets!.Scene.Options.Width,_sceneTargets.Scene.Options.Height) : size;
+        var viewport = hasEffects ? (_sceneTargets!.Scene.Options.Width,_sceneTargets.Scene.Options.Height) : size;
         schedule.Execute(frame,viewport.Item1,viewport.Item2,snapshot.View);
-        if (effects.Length > 0) ExecuteEffects(frame,effects,snapshot.View!,output);
+        if (hasEffects)
+        {
+            try { ExecuteEffects(frame,effects,snapshot.View!,output); }
+            catch { if (!frame.IsDisposed) frame.Cancel(); throw; }
+        }
+        else
+        {
+            for (var index = 0; index < effects.Length; index++) _compositionSteps.Add(new($"Effect{index:D4}","",[],"none",false));
+            _compositionSteps.Add(new("Presentation","Geometry",[],output is null ? "Window" : "Caller/Output"));
+        }
         return draws;
     }
 }

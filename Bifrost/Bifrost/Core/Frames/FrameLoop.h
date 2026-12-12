@@ -39,6 +39,8 @@ namespace bifrost
         bool getIsReleased() const { return _released; }
         bool getIsFaulted() const { return _faulted; }
         void WaitIdle();
+        /// Nonblocking status check; no fence reuse/reset is performed.
+        bool IsSlotComplete(uint32_t slot) const;
         void Release();
     };
 }

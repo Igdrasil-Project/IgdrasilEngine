@@ -10,7 +10,7 @@ using IgdrasilEngine.Engine.Input.Sources;
 namespace IgdrasilEngine.Engine.Runtime;
 
 /// <summary>Owns the main game loop, ECS update barrier and Forge window on its creating thread.</summary>
-public sealed class GameApplication : IDisposable
+public sealed partial class GameApplication : IDisposable
 {
     private static GameApplication? _current;
     private readonly IGameLoopHost _host;
@@ -25,14 +25,14 @@ public sealed class GameApplication : IDisposable
     public static GameApplication? Current => Volatile.Read(ref _current);
     /// <summary>Whether this application is inside its Run lifecycle.</summary>
     public bool IsRunning => Volatile.Read(ref _running);
-    /// <summary>Number of successfully presented frames.</summary>
+    /// <summary>Number of successfully presented game frames, excluding loading frames.</summary>
     public ulong PresentedFrames { get; private set; }
     /// <summary>Forge resources available on the owner thread after initialization.</summary>
     public ForgeContext Graphics
     {
         get { CheckThread(); ObjectDisposedException.ThrowIf(_disposed, this); return _host.Context; }
     }
-    /// <summary>Forge window available on the owner thread after Loaded has begun.</summary>
+    /// <summary>Forge window available on the owner thread from LoadingRendering until Closing returns.</summary>
     public ForgeWindow Window
     {
         get { CheckThread(); ObjectDisposedException.ThrowIf(_disposed, this); return _host.Window; }
@@ -109,8 +109,9 @@ public sealed class GameApplication : IDisposable
             _input = _host.InputSource;
             InputSystem.Initialize(_input);
             InputSystem.SetClientSize(checked((int)_options.Window.Width), checked((int)_options.Window.Height));
-            Loaded?.Invoke();
-            DrainPending();
+            _loadingClock.Start(); IsLoading = true;
+            try { PumpLoadingFrame(); Loaded?.Invoke(); DrainPending(); }
+            finally { IsLoading = false; _loadingClock.Stop(); }
             var clock = Stopwatch.StartNew();
             var previous = 0.0;
             while (!Volatile.Read(ref _closeRequested) && _host.PumpEvents())
@@ -133,6 +134,7 @@ public sealed class GameApplication : IDisposable
                 else if (_options.SuspendedDelayMilliseconds > 0) Thread.Sleep(_options.SuspendedDelayMilliseconds);
             }
         }
+        catch (OperationCanceledException) when (Volatile.Read(ref _closeRequested)) { }
         catch (Exception error) { failures.Add(error); }
         finally
         {

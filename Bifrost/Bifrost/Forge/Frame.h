@@ -1,5 +1,6 @@
 #pragma once
 #include "RenderView.h"
+#include "LightData.h"
 #include "Mesh.h"
 #include "Material.h"
 #include "InstanceBuffer.h"
@@ -20,10 +21,12 @@ namespace bifrost::forge
         std::shared_ptr<detail::WindowState> _window;
         uint64_t _serial = 0;
         RenderView _view;
+        std::shared_ptr<const detail::SceneLightingData> _lighting;
         std::array<uint32_t,4> _identity{};
         std::vector<detail::DrawRequest> _draws;
         std::vector<detail::PassRequest> _passes;
         bool _passActive = false;
+        bool _gpuSectionActive = false;
         void CheckActive() const;
     public:
         Frame();
@@ -35,9 +38,13 @@ namespace bifrost::forge
         explicit operator bool() const noexcept;
         std::array<uint32_t,2> Size() const;
         void SetView(const RenderView& view);
+        void SetLighting(std::vector<LightData> lights, const std::array<float,4>& ambient);
         void SetDrawIdentity(uint32_t objectId, uint32_t materialId);
         void BeginPass(const RenderTarget* target = nullptr, const RenderPassOptions& options = {});
         void EndPass();
+        void BeginGpuSection(const std::string& name);
+        void EndGpuSection();
+        void LabelGpuPass(const std::string& name);
         void Dispatch(const ComputeProgram& program, const RenderTarget& target, uint32_t x, uint32_t y, uint32_t z,
             uint32_t colorIndex = 0, const Texture* inputColor = nullptr, const Texture* inputDepth = nullptr, const Texture* inputIds = nullptr);
         void Draw(const Mesh& mesh, const Material& material, const Matrix4& transform = {});

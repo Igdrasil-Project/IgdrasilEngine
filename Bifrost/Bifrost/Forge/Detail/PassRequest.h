@@ -3,12 +3,14 @@
 #include <vector>
 #include "../RenderView.h"
 #include "../RenderPassOptions.h"
+#include "GpuPassSection.h"
 #include <memory>
 namespace bifrost::forge::detail
 {
     struct RenderTargetState;
     struct ComputeProgramState;
     struct TextureState;
+    struct SceneLightingData;
     struct PassRequest
     {
         std::shared_ptr<RenderTargetState> target;
@@ -20,5 +22,8 @@ namespace bifrost::forge::detail
         uint32_t outputIndex = 0, groupsX = 1, groupsY = 1, groupsZ = 1;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
+        std::string gpuName;
+        std::vector<GpuPassSection> gpuSections;
+        std::shared_ptr<const SceneLightingData> lighting;
     };
 }

@@ -1,5 +1,3 @@
-using IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
-
 namespace IgdrasilProjectTests.Tests.Integration;
 
 [TestFixture]
@@ -14,22 +12,12 @@ public class ForgeSceneExecutionIntegrationTests
         ForgeWindowResizeScenario.Run(compiler!);
     }
     [Test]
-    public void WorkbenchDiffuseAndUnmodifiedSsrFragmentExecuteAsIndependentCameraEffect()
+    public void WorkbenchDiffuseAndSsrExecuteAsIndependentGeometryAndCameraEffect()
     {
         var compiler = Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");
         var folder = Environment.GetEnvironmentVariable("IGDRASIL_TEST_WORKBENCH");
         if (string.IsNullOrWhiteSpace(compiler) || !File.Exists(compiler) || string.IsNullOrWhiteSpace(folder))
             Assert.Ignore("Requires IGDRASIL_TEST_SLANGC and IGDRASIL_TEST_WORKBENCH.");
-        var original = File.ReadAllText(Path.Combine(folder!,"Shaders","ssr.rune")).Replace("\r\n","\n");
-        var effect = File.ReadAllText(Path.Combine(folder!,"Shaders","ssr-effect.rune")).Replace("\r\n","\n");
-        string Fragment(string source)
-        {
-            const string header = "        Fragment = \"\"\"";
-            var start = source.IndexOf(header,source.IndexOf("Pass \"SSR\"",StringComparison.Ordinal),StringComparison.Ordinal)+header.Length;
-            return source[start..source.IndexOf("\"\"\"",start,StringComparison.Ordinal)];
-        }
-        Assert.That(Fragment(effect),Is.EqualTo(Fragment(original)));
-        Assert.That(RuneShaderDefinition.Parse(effect).Properties,Is.EqualTo(RuneShaderDefinition.Parse(original).Properties));
         ForgeScenePostProcessScenario.Run(compiler!,folder);
     }
     [Test]

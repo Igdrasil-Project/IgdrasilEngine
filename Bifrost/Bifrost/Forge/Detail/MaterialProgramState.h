@@ -9,6 +9,7 @@ namespace bifrost::forge::detail
         Shader* vertex = nullptr;
         Shader* fragment = nullptr;
         bool depthTest = true, depthWrite = true, premultipliedAlphaBlend = false, instanced = false;
+        bool usesSceneResources = false;
         DepthStencilSettings depthStencil;
         std::map<std::tuple<std::vector<Format>,Format,uint32_t>, GraphicsPipeline*> pipelines;
         ~MaterialProgramState();

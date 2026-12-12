@@ -14,8 +14,12 @@ namespace bifrost::forge::detail
         std::function<LogicalDevice&(RenderBackend&, BackendWindowData&)> createDevice;
         LogicalDevice* device = nullptr;
         Queue* graphics = nullptr;
+        DescriptorSetLayout* sceneBindings = nullptr;
+        void EnsureSceneLayout();
         DescriptorSetLayout* bindings = nullptr;
         PipelineLayout* layout = nullptr;
+        PipelineLayout* sceneLayout = nullptr;
+        PipelineLayout* sceneComputeLayout = nullptr;
         DescriptorSetLayout* computeBindings = nullptr;
         PipelineLayout* computeLayout = nullptr;
         std::map<MaterialProgramKey, std::weak_ptr<MaterialProgramState>> programs;

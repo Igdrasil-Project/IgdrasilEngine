@@ -1,0 +1,107 @@
+{
+  "name": "Rune",
+  "scopeName": "source.rune",
+  "fileTypes": [
+    "rune"
+  ],
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.rune",
+      "begin": "//",
+      "end": "$"
+    },
+    {
+      "name": "comment.block.rune",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "meta.stage.rune",
+      "contentName": "meta.embedded.block.slang",
+      "begin": "\\b(Vertex|Fragment|Geometry|Compute)\\s*(=)\\s*(\u0022\u0022\u0022)\\s*(?://.*)?$",
+      "end": "^\\s*(\u0022\u0022\u0022)\\s*(?://.*)?$",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.stage.rune"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.rune"
+        },
+        "3": {
+          "name": "punctuation.definition.embedded.begin.rune"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.embedded.end.rune"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\bRune[A-Za-z0-9_]*\\b",
+          "name": "support.function.rune"
+        },
+        {
+          "include": "source.slang"
+        }
+      ]
+    },
+    {
+      "match": "\\b(Shader|RenderTarget|Pass)\\s\u002B(\u0022[^\u0022]*\u0022)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.rune"
+        },
+        "2": {
+          "name": "entity.name.type.rune"
+        }
+      }
+    },
+    {
+      "match": "\\b(Target|InputColor|InputDepth|InputIds|After)\\s\u002B(\u0022[^\u0022]*\u0022)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.resource.rune"
+        },
+        "2": {
+          "name": "variable.other.resource.rune"
+        }
+      }
+    },
+    {
+      "name": "string.quoted.double.rune",
+      "begin": "\u0022",
+      "end": "\u0022",
+      "patterns": [
+        {
+          "name": "constant.character.escape.rune",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "(?i)\\b(?:UIntTexture2D|Texture2DUInt|Texture2D|Matrix2x2|Matrix3x3|Matrix4x4|Sampler2D|float2x2|float3x3|float4x4|Vector2|Vector3|Vector4|Texture|Double|String|float2|float3|float4|Matrix|Float|Color|UInt|Bool|Int)\\b",
+      "name": "storage.type.rune"
+    },
+    {
+      "match": "\\b(?:ColorAttachments|DepthBoundsTest|RenderTarget|ColorFormats|StencilStore|ClearStencil|DepthCompare|DepthTexture|DepthFormat|OutputColor|StencilLoad|DepthBounds|StencilTest|Properties|InputColor|InputDepth|ColorStore|DepthStore|ClearDepth|DepthWrite|transpose|ColorLoad|DepthLoad|DepthTest|WriteMask|DepthFail|Bindings|External|InputIds|Dispatch|Fragment|Geometry|ReadMask|Property|Samples|Storage|Threads|Stencil|Compute|Compare|Shader|Target|Vertex|Engine|Scale|Scope|After|Order|Front|Pass|Size|Draw|Back|Fail|Ref)\\b",
+      "name": "keyword.control.rune"
+    },
+    {
+      "match": "(?i)\\b(?:Depth32FloatStencil8|Depth24Stencil8|GreaterOrEqual|IncrementClamp|DecrementClamp|GeometryBatch|IncrementWrap|DecrementWrap|Depth32Float|LessOrEqual|Rgba16Float|Rgba32Float|Fullscreen|Rgba32Uint|Automatic|Rgba8Srgb|NotEqual|Rg32Uint|DontCare|Viewport|Compute|Greater|Replace|R32Uint|Object|Camera|Always|Invert|Scene|Never|Equal|Rgba8|Clear|Store|false|Less|Keep|Zero|None|Load|Auto|true|Off|On|16|32|64|1|2|4|8)\\b",
+      "name": "constant.language.rune"
+    },
+    {
+      "match": "(?\u003C!\\w)[\u002B-]?(?:0[xX][0-9a-fA-F]\u002B|(?:\\d\u002B(?:\\.\\d*)?|\\.\\d\u002B)(?:[eE][\u002B-]?\\d\u002B)?)[fFuU]?\\b",
+      "name": "constant.numeric.rune"
+    },
+    {
+      "match": "[{}\\[\\](),]",
+      "name": "punctuation.section.rune"
+    },
+    {
+      "match": "(?:-\u003E|=)",
+      "name": "keyword.operator.rune"
+    }
+  ]
+}

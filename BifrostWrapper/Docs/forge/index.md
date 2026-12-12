@@ -18,6 +18,15 @@ tags: [bifrost, forge, csharp, interop]
 [Compute-проходы](./compute-passes/) могут записывать storage-текстуры и передавать
 результат следующим графическим или compute-проходам этой же цепочки.
 
+[Композиция независимых постэффектов](./post-processing/) разделяет исходный Scene,
+накопленный Previous и Output эффекта, сохраняя общую глубину до финального вывода.
+
+[GPU-профилирование](./gpu-profiling/) измеряет весь GPU-кадр и каждый graphics/compute
+Pass через timestamp queries с отложенным неблокирующим чтением результатов.
+
+[Освещение сцен и PBR infrastructure](./scene-lighting/) описывает shared light buffers,
+camera/ambient built-ins, шесть текстур материалов, sRGB и HDR.
+
 [Параметры и текстуры материалов](./material-properties/) объявляются через Rune
 Properties и меняются по имени из C#. [Справочник Rune](../rune/) описывает
 синтаксис, RenderTarget и все настройки Pass.

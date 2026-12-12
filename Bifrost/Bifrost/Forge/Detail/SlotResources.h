@@ -1,6 +1,9 @@
 #pragma once
 #include "DrawRequest.h"
 #include "PassRequest.h"
+#include "GpuCaptureSlot.h"
+#include "SceneLightBuffer.h"
+#include "ScenePassResources.h"
 #include <memory>
 #include <vector>
 namespace bifrost { class DescriptorPool; class DescriptorSet; class Buffer; class Image; class ImageView; }
@@ -9,6 +12,9 @@ namespace bifrost::forge::detail
     struct TextureState;
     struct SlotResources
     {
+        GpuCaptureSlot gpu;
+        std::vector<SceneLightBuffer> sceneLights;
+        std::vector<ScenePassResources> scenePasses;
         DescriptorPool* pool = nullptr;
         uint32_t capacity = 0;
         std::vector<Buffer*> uniforms;

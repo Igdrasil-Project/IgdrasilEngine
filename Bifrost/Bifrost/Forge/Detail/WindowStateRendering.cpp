@@ -26,7 +26,7 @@ namespace bifrost::forge::detail
         ImageLayout ReadLayout(const TextureState& texture)
         { return texture.aspect == ImageAspect::Depth ? ImageLayout::DepthStencilReadOnlyOptimal : ImageLayout::ShaderReadOnlyOptimal; }
     }
-    void WindowState::Record(const RenderView& view, const std::vector<DrawRequest>& draws, const std::vector<PassRequest>& requested)
+    void WindowState::Record(const RenderView& view, const std::vector<DrawRequest>& draws, const std::vector<PassRequest>& requested, const std::shared_ptr<const SceneLightingData>& lighting)
     {
         auto& device = *owner->device; auto& command = *current.commands; auto& slot = slots.at(current.slot);
         if (generation != current.generation || width != current.width || height != current.height)
@@ -42,9 +42,9 @@ namespace bifrost::forge::detail
             generation = current.generation; width = current.width; height = current.height;
         }
         auto passes = requested;
-        if (passes.empty()) passes.push_back({nullptr,view,{},0,draws.size()});
+        if (passes.empty()) { passes.push_back({nullptr,view,{},0,draws.size()}); passes.back().lighting = lighting; }
         if (std::none_of(passes.begin(), passes.end(), [](const PassRequest& pass) { return !pass.target; }))
-            passes.push_back({nullptr,view,{},draws.size(),0});
+        { passes.push_back({nullptr,view,{},draws.size(),0}); passes.back().gpuName = "Present"; }
         // Keep the slot count stable across rendering instances in this command buffer.
         // Null views/Undefined formats leave extra slots unused; shrinking the array
         // after MRT crashes some Intel drivers even when the Vulkan usage is valid.
@@ -121,6 +121,8 @@ namespace bifrost::forge::detail
                 windowStencilValid = pass.options.stencilStore == AttachmentStoreOperation::Store;
             }
         }
+        BeginGpuCapture(passes);
+        const auto sceneSets = PrepareSceneBindings(passes,draws);
         PrepareComputeDescriptors(slot,std::count_if(passes.begin(),passes.end(),[](const PassRequest& pass) { return bool(pass.compute); }));
         if (!draws.empty() && (!slot.pool || slot.capacity < draws.size()))
         {
@@ -199,10 +201,19 @@ namespace bifrost::forge::detail
             }
         }
         if (!draws.empty()) command.PipelineBarrier(host);
-        bool windowUsed = false; size_t computeIndex = 0;
+        bool windowUsed = false; size_t computeIndex = 0; uint32_t timingIndex = 0;
+        size_t scenePassIndex = 0;
         for (const auto& pass : passes)
         {
-            if (pass.compute) { RecordCompute(pass,slot,computeIndex++,initialized); continue; }
+            auto* scene = sceneSets[scenePassIndex++];
+            if (slot.gpu.recorded) GpuTimestamp(timingIndex,false);
+            if (pass.compute)
+            {
+                RecordCompute(pass,slot,computeIndex++,initialized,scene);
+                if (slot.gpu.recorded) GpuTimestamp(timingIndex++,true);
+                continue;
+            }
+            size_t section = 0;
             const auto target = pass.target;
             const auto w = target ? target->description.width : current.width;
             const auto h = target ? target->description.height : current.height;
@@ -268,6 +279,11 @@ namespace bifrost::forge::detail
             GraphicsPipeline* boundPipeline = nullptr; const MeshState* boundMesh = nullptr; const InstanceBufferState* boundInstances = nullptr;
             for (size_t i = pass.first; i < pass.first + pass.count; ++i)
             {
+                while (slot.gpu.recorded && section+1 < pass.gpuSections.size() &&
+                    i >= pass.gpuSections[section].first+pass.gpuSections[section].count)
+                {
+                    GpuTimestamp(timingIndex++,true); ++section; GpuTimestamp(timingIndex,false);
+                }
                 auto& pipeline = draws[i].material->Pipeline(colorFormats, depthFormat,samples);
                 if (boundPipeline != &pipeline) { command.BindPipeline(pipeline); boundPipeline = &pipeline; }
                 if (boundMesh != draws[i].mesh.get() || boundInstances != draws[i].instances.get())
@@ -277,7 +293,10 @@ namespace bifrost::forge::detail
                     command.BindVertexBuffers(0,buffers,offsets); command.BindIndexBuffer(*draws[i].mesh->indices,draws[i].mesh->indexOffset,IndexType::Uint32);
                     boundMesh = draws[i].mesh.get(); boundInstances = draws[i].instances.get();
                 }
-                command.BindDescriptorSets(PipelineBindPoint::Graphics,*owner->layout,0,{slot.sets[i]});
+                const auto usesScene = draws[i].material->program->usesSceneResources;
+                auto& layout = usesScene ? *owner->sceneLayout : *owner->layout;
+                command.BindDescriptorSets(PipelineBindPoint::Graphics,layout,0,{slot.sets[i]});
+                if (usesScene) command.BindDescriptorSets(PipelineBindPoint::Graphics,layout,1,{scene});
                 command.DrawIndexed(draws[i].mesh->indexCount,draws[i].instanceCount ? draws[i].instanceCount : (draws[i].instances ? draws[i].instances->count : 1));
             }
             command.EndRendering();
@@ -302,10 +321,17 @@ namespace bifrost::forge::detail
                 if (target->multisampleDepth) initialized[target->multisampleDepth.get()] = true;
             }
             else windowUsed = true;
+            if (slot.gpu.recorded)
+                for (; section < pass.gpuSections.size(); ++section)
+                {
+                    GpuTimestamp(timingIndex++,true);
+                    if (section+1 < pass.gpuSections.size()) GpuTimestamp(timingIndex,false);
+                }
         }
         ImageMemoryBarrier present{}; present.image = current.image; present.oldLayout = ImageLayout::ColorAttachmentOptimal; present.newLayout = ImageLayout::PresentSource;
         present.sourceAccess = AccessFlags::ColorAttachmentWrite;
         PipelineBarrierInfo end{}; end.sourceStages = PipelineStage::ColorAttachmentOutput; end.destinationStages = PipelineStage::BottomOfPipe; end.imageBarriers = {present}; command.PipelineBarrier(end);
+        EndGpuCapture();
     }
     void WindowState::CommitPasses(const std::vector<PassRequest>& passes)
     {

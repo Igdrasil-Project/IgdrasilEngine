@@ -1,0 +1,7 @@
+{
+  "Fragment shader body": {
+    "prefix": "rune-fragment",
+    "body": ["Fragment = \"\"\"", "    float4 main(float2 uv : TEXCOORD0) : SV_Target", "    {", "        ${0:return float4(1,1,1,1);}", "    }", "\"\"\""],
+    "description": "Insert a balanced shader block without automatic quote pairing."
+  }
+}

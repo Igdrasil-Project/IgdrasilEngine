@@ -1,0 +1,69 @@
+Shader "Unlit"
+{
+    Properties
+    {
+        Texture2D Albedo = "white"
+        Vector4 Tint = (1, 1, 1, 1)
+    }
+
+    Pass "Forward"
+    {
+        Draw Scene
+        Target Window
+
+        DepthTest On
+        DepthWrite On
+        DepthCompare Less
+
+        Vertex = """
+            struct Input
+            {
+                [[vk::location(0)]] float3 position : POSITION;
+                [[vk::location(1)]] float2 uv : TEXCOORD0;
+            };
+
+            struct Output
+            {
+                float4 position : SV_Position;
+
+                [[vk::location(0)]] float2 uv : TEXCOORD0;
+            };
+
+            [[vk::binding(0,0)]] cbuffer FrameData
+            {
+                column_major float4x4 model;
+                column_major float4x4 view;
+                column_major float4x4 projection;
+            };
+
+            Output main(Input input)
+            {
+                Output o;
+
+                o.position = mul(
+                    projection,
+                    mul(view, 
+                    mul(model, 
+                    float4(input.position, 1)))
+                );
+
+                o.uv = input.uv;
+
+                return o;
+            }
+        """
+
+        Fragment = """
+            struct Input
+            {
+                [[vk::location(0)]] float2 uv : TEXCOORD0;
+            };
+
+           
+            float4 main(Input input) : SV_Target
+            {
+                return Albedo.Sample(input.uv) * Tint;
+            }
+        """
+    }
+}

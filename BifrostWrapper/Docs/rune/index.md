@@ -14,10 +14,17 @@ related-api:
 
 # Синтаксис Rune и свойства проходов
 
+Редакторские инструменты, language server, расширения VS Code/Rider и инструкции
+по установке: [Rune tooling](../../../Rune/Docs/).
+
 Rune описывает shader stages на Slang, свойства материала и расписание рендера.
 Один `Shader` содержит общие `Properties`, необязательные `Bindings`, именованные
 `RenderTarget` и один или несколько `Pass`. Для автоматического исполнения
 создайте `ForgeRenderPipeline` и вызовите `Execute` один раз за кадр.
+
+Для независимых camera effects используйте [контракт композиции](../forge/post-processing/):
+Scene — исходная геометрия, Previous — накопленный цвет, Output — результат эффекта.
+Финальную презентацию выполняет SceneRenderer после всей цепочки.
 
 ## Полный пример: Compute → Fullscreen
 
@@ -288,14 +295,15 @@ RuneTexelSize: input и output могут иметь разные размеры
 размер вычисляется из фактической цели после округления. Размеры sampled images
 запрашиваются самим shader, включая resize и самостоятельно сохранённые views.
 
-Engine aliases поддерживают Projection, InverseProjection, View, ViewportSize,
+Engine aliases поддерживают Projection, InverseProjection, View, InverseView,
+CameraPosition, AmbientColor, AmbientIntensity, LightCount, ViewportSize,
 InverseViewportSize, RenderTargetSize и TexelSize. Transpose разрешён только
 матрицам. Имена Rune/_Rune зарезервированы; старые material Properties с именем
 Projection остаются явными пользовательскими значениями.
 
 Проекция относится к output текущего Pass. Depth другой камеры или с другим
 aspect требует матрицу своего источника; автоматического угадывания нет.
-InverseView пока не встроен.
+RuneInverseView доступен из отдельного scene/camera buffer set 1, binding 1.
 
 Binding14 сохраняет прежний prefix: padding/model/view до offset240,
 projection columns240..303, inverse304..367; добавлены float4 viewport368
@@ -304,6 +312,21 @@ model0/view64/projection128/tint192/UV208/ID224 не изменились.
 Native static_assert и тест SPIR-V member decorations проверяют layout.
 
 Scope, After и External On описаны в [расписании Pass](../forge/scheduling/).
+
+## Scene lighting built-ins
+
+Forge также предоставляет RuneLights (StructuredBuffer<RuneLightData>),
+RuneLightCount, RuneCameraPosition, RuneAmbientColor, RuneAmbientIntensity и
+RuneInverseView. Прежние RuneView/RuneProjection/RuneInverseProjection сохранены.
+RuneLightDirectional/Point/Spot — uint-константы 0/1/2. Light data имеет stride
+64 байта (positionRange, directionType, colorIntensity, parameters).
+Свет передаёт SceneRenderer или ForgeFrame.SetLighting, он не принадлежит материалу.
+
+Set 1 bindings 0/1 зарезервированы под lights и scene/camera uniforms; set 0
+bindings не меняются. Текстуры Properties могут использовать встроенные defaults
+white, black, normal. Полный контракт, координаты, half-cone spotlight angles,
+шесть PBR texture properties, color-space selection и HDR приведены в
+[руководстве scene lighting](../forge/scene-lighting/).
 
 ## Compute-настройки Pass
 

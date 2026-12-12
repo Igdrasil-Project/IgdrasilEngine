@@ -54,6 +54,8 @@ public sealed class ForgeParameterLayout
         if (entry.Texture < 0) throw new ArgumentException($"Property '{name}' is not a texture.");
         return entry;
     }
+    /// <summary>Validates Forge aliases against the same declarations emitted by runtime lowering, without initializing graphics.</summary>
+    public void ValidateBindings(IReadOnlyList<ShaderBindingDefinition> bindings) => _=ToSlang(bindings);
     internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings)
     {
         var builder = new StringBuilder();
@@ -88,13 +90,18 @@ public sealed class ForgeParameterLayout
                     "Projection" => "RuneProjection",
                     "InverseProjection" => "RuneInverseProjection",
                     "View" => "RuneView",
+                    "InverseView" => "RuneInverseView",
+                    "CameraPosition" => "RuneCameraPosition",
+                    "AmbientColor" => "RuneAmbientColor",
+                    "AmbientIntensity" => "RuneAmbientIntensity",
+                    "LightCount" => "RuneLightCount",
                     "ViewportSize" => "RuneViewportSize",
                     "InverseViewportSize" => "RuneInverseViewportSize",
                     "RenderTargetSize" => "RuneRenderTargetSize",
                     "TexelSize" => "RuneTexelSize",
                     _ => throw new NotSupportedException($"Unsupported Forge Engine binding '{binding.SourceName}'.")
                 };
-                if (binding.Transpose && binding.SourceName is not ("View" or "Projection" or "InverseProjection"))
+                if (binding.Transpose && binding.SourceName is not ("View" or "InverseView" or "Projection" or "InverseProjection"))
                     throw new ArgumentException("Transpose requires a matrix engine binding.");
                 ValidateName(binding.TargetName);
                 if (!symbols.Add(binding.TargetName)) throw new ArgumentException($"Duplicate engine alias '{binding.TargetName}'.");

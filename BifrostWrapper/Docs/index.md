@@ -17,6 +17,7 @@ tags: [bifrost, rendering]
 - [Синтаксис Rune и свойства проходов](./rune/)
 - [Параметры и текстуры материалов](./forge/material-properties/)
 - [Object ID, Material ID и integer attachments](./forge/surface-ids/)
+- [Композиция независимых постэффектов](./forge/post-processing/)
 
 ## Состав библиотеки
 

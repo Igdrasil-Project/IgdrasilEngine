@@ -25,7 +25,7 @@ namespace bifrost::forge::detail
         }
         while (slot.computeSets.size() < count) slot.computeSets.push_back(&slot.computePool->Allocate(*owner->computeBindings));
     }
-    void WindowState::RecordCompute(const PassRequest& pass, SlotResources& slot, size_t index, std::map<TextureState*,bool>& initialized)
+    void WindowState::RecordCompute(const PassRequest& pass, SlotResources& slot, size_t index, std::map<TextureState*,bool>& initialized, DescriptorSet* scene)
     {
         auto& commands = *current.commands;
         auto output = pass.target->colors.at(pass.outputIndex);
@@ -61,7 +61,9 @@ namespace bifrost::forge::detail
         for (uint32_t t = 0; t < 8; ++t) writes.push_back(input(4+t,pass.textureParameters[t]));
         auto& set = *slot.computeSets.at(index); set.Update(writes);
         commands.BindPipeline(*pass.compute->pipeline);
-        commands.BindDescriptorSets(PipelineBindPoint::Compute,*owner->computeLayout,0,{&set});
+        auto& layout = pass.compute->usesSceneResources ? *owner->sceneComputeLayout : *owner->computeLayout;
+        commands.BindDescriptorSets(PipelineBindPoint::Compute,layout,0,{&set});
+        if (pass.compute->usesSceneResources) commands.BindDescriptorSets(PipelineBindPoint::Compute,layout,1,{scene});
         commands.Dispatch(pass.groupsX,pass.groupsY,pass.groupsZ);
         image.oldLayout = ImageLayout::General; image.newLayout = ImageLayout::ShaderReadOnlyOptimal;
         image.sourceAccess = AccessFlags::ShaderWrite; image.destinationAccess = AccessFlags::ShaderRead;

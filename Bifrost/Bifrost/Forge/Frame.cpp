@@ -14,10 +14,10 @@ namespace bifrost::forge
 {
     Frame::Frame() = default;
     Frame::~Frame() { Cancel(); }
-    Frame::Frame(Frame&& other) noexcept : _window(std::move(other._window)), _serial(other._serial), _view(other._view), _identity(other._identity), _draws(std::move(other._draws)), _passes(std::move(other._passes)), _passActive(other._passActive) {}
+    Frame::Frame(Frame&& other) noexcept : _window(std::move(other._window)), _serial(other._serial), _view(other._view), _lighting(std::move(other._lighting)), _identity(other._identity), _draws(std::move(other._draws)), _passes(std::move(other._passes)), _passActive(other._passActive), _gpuSectionActive(other._gpuSectionActive) {}
     Frame& Frame::operator=(Frame&& other) noexcept
     {
-        if (this != &other) { Cancel(); _window = std::move(other._window); _serial = other._serial; _view = other._view; _identity = other._identity; _draws = std::move(other._draws); _passes = std::move(other._passes); _passActive = other._passActive; }
+        if (this != &other) { Cancel(); _window = std::move(other._window); _serial = other._serial; _view = other._view; _lighting = std::move(other._lighting); _identity = other._identity; _draws = std::move(other._draws); _passes = std::move(other._passes); _passActive = other._passActive; _gpuSectionActive = other._gpuSectionActive; }
         return *this;
     }
     void Frame::SetDrawIdentity(uint32_t objectId, uint32_t materialId) { CheckActive(); _identity = {objectId,materialId,0,0}; }
@@ -28,7 +28,7 @@ namespace bifrost::forge
     void Frame::Cancel() noexcept
     {
         if (_window) _window->Cancel(_serial);
-        _window.reset(); _draws.clear(); _passes.clear(); _passActive = false;
+        _window.reset(); _lighting.reset(); _draws.clear(); _passes.clear(); _passActive = false; _gpuSectionActive = false;
     }
     void Frame::SetView(const RenderView& view)
     {
@@ -54,13 +54,14 @@ namespace bifrost::forge
         for (auto store : {options.colorStore,options.depthStore,options.stencilStore})
             if (static_cast<unsigned>(store) > 1) throw std::invalid_argument("Invalid attachment store operation.");
         if (_passes.size() >= 1024) throw std::length_error("Forge render pass limit exceeded.");
-        if (_passes.empty() && !_draws.empty()) _passes.push_back({nullptr,_view,{},0,_draws.size()});
-        _passes.push_back({target ? target->_state : nullptr,_view,options,_draws.size(),0}); _passActive = true;
+        if (_passes.empty() && !_draws.empty()) { _passes.push_back({nullptr,_view,{},0,_draws.size()}); _passes.back().lighting = _lighting; }
+        _passes.push_back({target ? target->_state : nullptr,_view,options,_draws.size(),0}); _passes.back().lighting = _lighting; _passActive = true;
     }
     void Frame::EndPass()
     {
         CheckActive();
         if (!_passActive) throw std::logic_error("No explicit render pass is active.");
+        if (_gpuSectionActive) throw std::logic_error("End GPU pass section before ending its graphics pass.");
         _passes.back().count = _draws.size() - _passes.back().first; _passActive = false;
     }
     void Frame::Dispatch(const ComputeProgram& program, const RenderTarget& target, uint32_t x, uint32_t y, uint32_t z,
@@ -81,8 +82,8 @@ namespace bifrost::forge
         if (program._state->outputFormat != target._state->description.colorFormats[colorIndex])
             throw std::invalid_argument("Compute output format does not match the storage attachment.");
         if (_passes.size() >= 1024) throw std::length_error("Forge pass limit exceeded.");
-        if (_passes.empty() && !_draws.empty()) _passes.push_back({nullptr,_view,{},0,_draws.size()});
-        detail::PassRequest pass{}; pass.target = target._state; pass.compute = program._state; pass.parameters = program._state->parameters; pass.textureParameters = program._state->textureParameters; pass.view = _view;
+        if (_passes.empty() && !_draws.empty()) { _passes.push_back({nullptr,_view,{},0,_draws.size()}); _passes.back().lighting = _lighting; }
+        detail::PassRequest pass{}; pass.target = target._state; pass.compute = program._state; pass.parameters = program._state->parameters; pass.textureParameters = program._state->textureParameters; pass.lighting = _lighting; pass.view = _view;
         pass.outputIndex = colorIndex; pass.groupsX = x; pass.groupsY = y; pass.groupsZ = z;
         pass.inputColor = inputColor ? inputColor->_state : nullptr; pass.inputDepth = inputDepth ? inputDepth->_state : nullptr; pass.inputIds = inputIds ? inputIds->_state : nullptr;
         _passes.push_back(std::move(pass));
@@ -130,10 +131,11 @@ namespace bifrost::forge
         auto state = _window;
         try
         {
-            state->Record(_view, _draws, _passes);
+            state->Record(_view, _draws, _passes, _lighting);
             state->slots.at(state->current.slot).retained = std::move(_draws);
             state->slots.at(state->current.slot).retainedPasses = _passes;
             const auto status = state->loop->EndFrame(state->current);
+            state->CommitGpuCapture();
             state->CommitPasses(_passes);
             state->slots.at(state->current.slot).depthInitialized = true;
             state->active = false; _window.reset();

@@ -1,4 +1,5 @@
 #include "RenderContext.h"
+#include "Detail/SceneShaderResources.h"
 #include "Detail/WindowState.h"
 #include "Detail/MeshState.h"
 #include "Detail/TextureState.h"
@@ -154,6 +155,7 @@ namespace bifrost::forge
             program->depthStencil = description.depthStencil;
             program->premultipliedAlphaBlend = description.premultipliedAlphaBlend; program->instanced = description.instanced;
             program->vertex = &_state->device->CreateShader(description.vertexShader);
+            program->usesSceneResources = detail::UsesSceneResources(description.vertexShader) || detail::UsesSceneResources(description.fragmentShader);
             program->fragment = &_state->device->CreateShader(description.fragmentShader);
             _state->programs[key] = program; state->program = std::move(program);
         }

@@ -23,6 +23,23 @@ public sealed class ForgeAssetCache : IDisposable
     public ForgeMesh? GetMesh(string? key) => Get(_meshes, key);
     /// <summary>Gets a material, or null while the asset has not been uploaded.</summary>
     public ForgeMaterial? GetMaterial(string? key) => Get(_materials, key);
+    /// <summary>Gets a registered texture, or null until it has loaded.</summary>
+    public ForgeTexture? GetTexture(string? key) => Get(_textures,key);
+    /// <summary>Decodes a conventional image and registers an owned RGBA8 texture with explicit color-space selection.</summary>
+    /// <param name="key">Asset registry key.</param>
+    /// <param name="path">Image path.</param>
+    /// <param name="context">Owning graphics context.</param>
+    /// <param name="srgb">True for albedo/emission color images; false for normal/roughness/metallic/occlusion data.</param>
+    /// <returns>The cache-owned texture.</returns>
+    public ForgeTexture LoadTexture(string key, string path, ForgeContext context, bool srgb)
+    {
+        ObjectDisposedException.ThrowIf(_disposed,this);
+        using var stream = File.OpenRead(path);
+        var image = StbImageSharp.ImageResult.FromStream(stream,StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+        var texture = context.CreateTexture((uint)image.Width,(uint)image.Height,image.Data,srgb);
+        try { RegisterTexture(key,texture); return texture; }
+        catch { texture.Dispose(); throw; }
+    }
     /// <summary>Gets a render pipeline, or null while the asset has not been uploaded.</summary>
     public ForgeRenderPipeline? GetRenderPipeline(string? key) => Get(_pipelines, key);
 

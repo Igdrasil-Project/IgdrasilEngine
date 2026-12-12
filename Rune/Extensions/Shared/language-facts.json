@@ -1,0 +1,236 @@
+{
+  "Keywords": [
+    "Shader",
+    "transpose",
+    "Properties",
+    "Bindings",
+    "RenderTarget",
+    "Pass",
+    "Size",
+    "Scale",
+    "ColorFormats",
+    "DepthFormat",
+    "Samples",
+    "Storage",
+    "External",
+    "Scope",
+    "After",
+    "Target",
+    "Order",
+    "Draw",
+    "InputColor",
+    "InputDepth",
+    "InputIds",
+    "OutputColor",
+    "Threads",
+    "Dispatch",
+    "ColorLoad",
+    "DepthLoad",
+    "StencilLoad",
+    "ColorStore",
+    "DepthStore",
+    "StencilStore",
+    "ClearDepth",
+    "ClearStencil",
+    "DepthTest",
+    "DepthWrite",
+    "DepthCompare",
+    "DepthTexture",
+    "ColorAttachments",
+    "DepthBounds",
+    "DepthBoundsTest",
+    "StencilTest",
+    "Stencil",
+    "Vertex",
+    "Fragment",
+    "Geometry",
+    "Compute",
+    "Front",
+    "Back",
+    "Ref",
+    "ReadMask",
+    "WriteMask",
+    "Compare",
+    "Fail",
+    "DepthFail",
+    "Property",
+    "Engine"
+  ],
+  "PropertyTypes": [
+    "Float",
+    "Double",
+    "Int",
+    "UInt",
+    "Bool",
+    "Vector2",
+    "Vector3",
+    "Vector4",
+    "Texture2D",
+    "String",
+    "Matrix2x2",
+    "Matrix3x3",
+    "Matrix4x4",
+    "UIntTexture2D",
+    "float2",
+    "float3",
+    "float4",
+    "Color",
+    "Sampler2D",
+    "Texture",
+    "Texture2DUInt",
+    "float2x2",
+    "float3x3",
+    "float4x4",
+    "Matrix"
+  ],
+  "Values": {
+    "Scope": [
+      "Automatic",
+      "Object",
+      "GeometryBatch",
+      "Camera",
+      "Scene"
+    ],
+    "Draw": [
+      "Scene",
+      "Fullscreen",
+      "Compute"
+    ],
+    "DepthCompare": [
+      "Never",
+      "Less",
+      "Equal",
+      "LessOrEqual",
+      "Greater",
+      "NotEqual",
+      "GreaterOrEqual",
+      "Always"
+    ],
+    "Compare": [
+      "Never",
+      "Less",
+      "Equal",
+      "LessOrEqual",
+      "Greater",
+      "NotEqual",
+      "GreaterOrEqual",
+      "Always"
+    ],
+    "Fail": [
+      "Keep",
+      "Zero",
+      "Replace",
+      "IncrementClamp",
+      "DecrementClamp",
+      "Invert",
+      "IncrementWrap",
+      "DecrementWrap"
+    ],
+    "Pass": [
+      "Keep",
+      "Zero",
+      "Replace",
+      "IncrementClamp",
+      "DecrementClamp",
+      "Invert",
+      "IncrementWrap",
+      "DecrementWrap"
+    ],
+    "DepthFail": [
+      "Keep",
+      "Zero",
+      "Replace",
+      "IncrementClamp",
+      "DecrementClamp",
+      "Invert",
+      "IncrementWrap",
+      "DecrementWrap"
+    ],
+    "ColorFormats": [
+      "None",
+      "Rgba8",
+      "Rgba8Srgb",
+      "Rgba16Float",
+      "Rgba32Float",
+      "R32Uint",
+      "Rg32Uint",
+      "Rgba32Uint"
+    ],
+    "DepthFormat": [
+      "None",
+      "Depth32Float",
+      "Depth24Stencil8",
+      "Depth32FloatStencil8"
+    ],
+    "ColorLoad": [
+      "Load",
+      "Clear",
+      "DontCare"
+    ],
+    "DepthLoad": [
+      "Load",
+      "Clear",
+      "DontCare"
+    ],
+    "StencilLoad": [
+      "Load",
+      "Clear",
+      "DontCare"
+    ],
+    "ColorStore": [
+      "Store",
+      "DontCare"
+    ],
+    "DepthStore": [
+      "Store",
+      "DontCare"
+    ],
+    "StencilStore": [
+      "Store",
+      "DontCare"
+    ],
+    "DepthTest": [
+      "On",
+      "Off"
+    ],
+    "DepthWrite": [
+      "On",
+      "Off"
+    ],
+    "DepthTexture": [
+      "On",
+      "Off"
+    ],
+    "DepthBoundsTest": [
+      "On",
+      "Off"
+    ],
+    "StencilTest": [
+      "On",
+      "Off"
+    ],
+    "Storage": [
+      "On",
+      "Off"
+    ],
+    "External": [
+      "On",
+      "Off"
+    ],
+    "Samples": [
+      "1",
+      "2",
+      "4",
+      "8",
+      "16",
+      "32",
+      "64"
+    ],
+    "Dispatch": [
+      "Auto"
+    ],
+    "Size": [
+      "Viewport"
+    ]
+  }
+}

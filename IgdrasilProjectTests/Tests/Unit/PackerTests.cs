@@ -1,201 +1,97 @@
-﻿using IgdrasilEngine.Editor.Tools;
-using IgdrasilEngine.Engine.Graphics.Structures;
-using IgdrasilEngine.Engine.Graphics.Structures.Shaders;
+using System.Runtime.InteropServices;
+using IgdrasilEngine.Editor.Build;
+using IgdrasilEngine.Engine.Bifrost.Enums;
+using IgdrasilEngine.Engine.Bifrost.Forge;
+using IgdrasilEngine.Engine.Bifrost.Shaders.Models;
+using IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 using IgdrasilEngine.Engine.IO.AssetBundle.Serializers;
-using IgdrasilEngine.Engine.IO.Assets;
 using IgdrasilEngine.Engine.Mathematics.Vectors;
-using Silk.NET.OpenGL;
 
 namespace IgdrasilProjectTests.Tests.Unit;
 
 [TestFixture]
 public class PackerTests
 {
-    private const string Path = @"D:\Projects\CSharpProjects\IgdrasilEngine\IgdrasilProjectTests";
+    private string _directory = null!;
+
+    [SetUp]
+    public void CreateWorkingDirectory()
+    {
+        _directory = Path.Combine(TestContext.CurrentContext.WorkDirectory,"rune-packer-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+    }
+
+    [TearDown]
+    public void RemoveWorkingDirectory() => Directory.Delete(_directory,true);
+
+    private static string AssetPath(string name) => Path.Combine(TestContext.CurrentContext.TestDirectory,"Assets",name);
+
     [Test]
     public void TestShaderAsset()
     {
-        var shader = new ShaderProgram([
-            new ShaderScript(ShaderType.VertexShader, 
-                """
-                #version 330 core
-
-                layout(location = 0) in vec2 Position;
-                layout(location = 1) in vec2 UV;
-
-                uniform mat4 transform;
-                uniform float zIndex;
-
-                out vec2 uv;
-
-                void main(void)
-                {
-                    uv = UV;
-                
-                    vec4 pos = transform * vec4(Position, zIndex, 1.0);
-                    gl_Position = pos;
-                }                             
-                """),
-                                              
-            new ShaderScript(ShaderType.FragmentShader, 
-                """
-                #version 330
-
-                out vec4 outputColor;
-
-                uniform vec4 color;
-                in vec2 uv;
-
-                uniform sampler2D tex;
-
-                void main()
-                {
-                    outputColor = texture(tex, uv) * color;
-                }
-                """)
-        ]);
-
-        const string path = $@"{Path}\Assets\test.shader";
+        var shader = new RuneShaderDefinition(AssetPath("test.shader"));
+        var path = Path.Combine(_directory,"test.rune");
         shader.Save(path);
-        var result = new ShaderProgram(path);
-        Assert.That(result, Is.EqualTo(shader));
+        Assert.That(new RuneShaderDefinition(path),Is.EqualTo(shader));
     }
 
     [Test]
     public void TestShaderDslAssetWithBindingsRoundTrip()
     {
-        var shader = new ShaderProgram(
-            "Mapped/Unlit",
-            [
-                new ShaderPropertyDefinition(ShaderPropertyType.Vector4, "Tint", "(1, 0.5, 0.25, 1)", "Main Tint"),
-                new ShaderPropertyDefinition(ShaderPropertyType.Texture2D, "MainTex", "\"white\"")
-            ],
-            [
-                new ShaderBindingDefinition(ShaderBindingSourceKind.Property, "Tint", "color"),
-                new ShaderBindingDefinition(ShaderBindingSourceKind.Property, "MainTex", "tex"),
-                new ShaderBindingDefinition(ShaderBindingSourceKind.Engine, "ObjectToWorld", "model_matrix", true)
-            ],
-            [
-                new ShaderPassDefinition("Forward",
-                [
-                    new ShaderStageDefinition(ShaderType.VertexShader, null,
-                        """
-                        #version 330 core
-                        layout(location = 0) in vec3 Position;
-                        uniform mat4 model_matrix;
-                        void main()
-                        {
-                            gl_Position = model_matrix * vec4(Position, 1.0);
-                        }
-                        """),
-                    new ShaderStageDefinition(ShaderType.FragmentShader, null,
-                        """
-                        #version 330 core
-                        out vec4 outputColor;
-                        uniform vec4 color;
-                        void main()
-                        {
-                            outputColor = color;
-                        }
-                        """)
-                ])
-            ]);
-
-        var path = System.IO.Path.Combine(Path, "Assets", "new_test.shader");
-        shader.Save(path);
-        var result = new ShaderProgram(path);
+        var shader = new RuneShaderDefinition(AssetPath("new_test.shader"));
+        var path = Path.Combine(_directory,"mapped.rune"); shader.Save(path);
+        var result = new RuneShaderDefinition(path);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result, Is.EqualTo(shader));
-            Assert.That(result.Properties.Select(property => property.Name), Is.EqualTo(["Tint", "MainTex"]));
-            Assert.That(
-                result.Bindings.Select(binding => $"{binding.SourceKind}:{binding.SourceName}->{binding.TargetName}"),
-                Is.EqualTo([
-                    "Property:Tint->color",
-                "Property:MainTex->tex",
-                "Engine:ObjectToWorld->model_matrix"
-                ]));
+            Assert.That(result,Is.EqualTo(shader));
+            Assert.That(result.Properties.Select(property => property.Name),Is.EqualTo(new[] { "Tint","MainTex" }));
+            Assert.That(result.Bindings.Select(binding => $"{binding.SourceKind}:{binding.SourceName}->{binding.TargetName}"),
+                Is.EqualTo(new[] { "Property:Tint->color","Property:MainTex->tex","Engine:Projection->projection" }));
         }
     }
 
     [Test]
-    public void TestLegacyXmlShaderAssetCanStillBeRead()
+    public void LegacyXmlMustNotBeSilentlyTreatedAsRune()
     {
-        var path = System.IO.Path.Combine(Path, "Assets", "deprecated.shader.xml");
-        File.WriteAllText(path,
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <program name="Legacy">
-                <shader type="VertexShader">
-                    #version 330 core
-                    void main() { gl_Position = vec4(0.0); }
-                </shader>
-                <shader type="FragmentShader">
-                    #version 330 core
-                    out vec4 outputColor;
-                    void main() { outputColor = vec4(1.0); }
-                </shader>
-            </program>
-            """);
-
-        var shader = new ShaderProgram(path);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(shader.Name, Is.EqualTo("Legacy"));
-            Assert.That(shader.Scripts, Has.Count.EqualTo(2));
-            Assert.That(shader.Scripts[0].Type, Is.EqualTo(ShaderType.VertexShader));
-            Assert.That(shader.Scripts[1].Type, Is.EqualTo(ShaderType.FragmentShader));
-        }
+        Assert.Throws<FormatException>((Action)(() => new RuneShaderDefinition(AssetPath("deprecated.shader.xml"))));
+        var shader = new RuneShaderDefinition(AssetPath("test.shader"));
+        Assert.That(shader.Passes.Single().Stages.Select(stage => stage.Type),
+            Is.EqualTo(new[] { ShaderType.VertexShader,ShaderType.FragmentShader }));
+        Assert.That(shader.Passes.Single().Stages.All(stage => stage.Language == ShaderSourceLanguage.Rune && stage.EntryPoint == "main"),Is.True);
     }
 
     [Test]
-    public void TestMaterialInitializeFromShaderDefinitionUsesDefaults()
+    public void MaterialParametersUseRuneDefaultsAndKeepExplicitOverrides()
     {
-        ShaderDefinitionRegistry.Clear();
-        var shader = new ShaderProgram(
-            "Material/Test",
-            [
-                new ShaderPropertyDefinition(ShaderPropertyType.Vector4, "Tint", "(0.2, 0.4, 0.6, 1)"),
-                new ShaderPropertyDefinition(ShaderPropertyType.Texture2D, "MainTex", "\"default.png\"")
-            ],
-            [
-                new ShaderBindingDefinition(ShaderBindingSourceKind.Property, "Tint", "color"),
-                new ShaderBindingDefinition(ShaderBindingSourceKind.Property, "MainTex", "tex")
-            ],
-            [
-                new ShaderPassDefinition("Main",
-                [
-                    new ShaderStageDefinition(ShaderType.VertexShader, null, "#version 330 core\nvoid main(){gl_Position=vec4(0.0);}"),
-                    new ShaderStageDefinition(ShaderType.FragmentShader, null, "#version 330 core\nout vec4 outputColor;\nvoid main(){outputColor=vec4(1.0);}")
-                ])
-            ]);
-
-        var material = new Material(shader.Name!);
-        material.SetValue("Tint", new FVector4(1f, 0f, 0f, 1f));
-
-        material.InitializeFromShader();
-
-        Assert.That(material.GetValue("Tint"), Is.TypeOf<FVector4>());
-        var tint = (FVector4)material.GetValue("Tint")!;
+        var shader = new RuneShaderDefinition(AssetPath("test.shader"));
+        using var parameters = new ForgeParameters(shader.Properties);
+        var defaults = MemoryMarshal.Read<FVector4>(parameters.Data);
+        Assert.That(new[] { defaults.X,defaults.Y,defaults.Z,defaults.W },Is.EqualTo(new[] { .2f,.4f,.6f,1 }).Within(.000001f));
+        parameters.SetVector("Tint",new FVector4(1,0,0,1));
+        parameters.LoadTextures(_ => throw new AssertionException("White defaults must not load an external asset."));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(tint.X, Is.EqualTo(1f));
-            Assert.That(tint.Y, Is.Zero);
-            Assert.That(tint.Z, Is.Zero);
-            Assert.That(tint.W, Is.EqualTo(1f));
-            Assert.That(material.GetValue("MainTex"), Is.EqualTo("default.png"));
-            Assert.That(material.Properties.Keys, Does.Contain("Tint"));
-            Assert.That(material.Properties.Keys, Does.Contain("MainTex"));
+            var tint = MemoryMarshal.Read<FVector4>(parameters.Data);
+            Assert.That(new[] { tint.X,tint.Y,tint.Z,tint.W },Is.EqualTo(new[] { 1f,0,0,1 }));
+            Assert.That(shader.Properties.Single(property => property.Name == "MainTex").CreateDefaultValue(),Is.EqualTo("white"));
+            Assert.That(parameters.Layout.Properties.Select(property => property.Name),Is.EqualTo(new[] { "Tint","MainTex" }));
         }
     }
 
     [Test]
-    [Ignore("Manual test")]
     public void TestPacking()
     {
-        AssetManager.AssetDir = $@"{Path}\Assets";
-        AssetManager.UpdateAssetRegistry(_ => 0);
-        AssetPacker.PackAssets(Path, new AssetBundleYamlSerializer());
+        var assets = Path.Combine(_directory,"Assets"); Directory.CreateDirectory(assets);
+        foreach (var name in new[] { "test.shader","new_test.shader" }) File.Copy(AssetPath(name),Path.Combine(assets,name));
+        var path = new ProjectAssetPackager().Pack(new AssetPackRequest
+        { AssetDirectory = assets, OutputDirectory = _directory, RootBundleName = "shaders.bin" });
+        var bundle = new AssetBundleBinarySerializer().Deserialize(File.ReadAllBytes(path))!;
+        var shaders = bundle.Guids.Select(id => bundle.Deserialize(id)).OfType<RuneShaderDefinition>().ToArray();
+        Assert.That(shaders.Select(shader => shader.Name),Is.EquivalentTo(new[] { "test","Mapped/Unlit" }));
+        foreach (var shader in shaders)
+        {
+            var original = new RuneShaderDefinition(AssetPath(shader.Name == "test" ? "test.shader" : "new_test.shader"));
+            Assert.That(shader,Is.EqualTo(original),"Packing must preserve editable stages, Properties and Bindings.");
+        }
     }
 }

@@ -8,6 +8,14 @@ namespace IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 [Serializable]
 public class ShaderStageDefinition
 {
+    /// <summary>Optional editor/source mapping metadata; not part of serialized shader artifacts.</summary>
+    [field: NonSerialized]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IgdrasilEngine.RuneTooling.Core.RuneStageSourceMap? SourceMap { get; init; }
+    /// <summary>True for generated stages such as the fullscreen vertex shader; editor errors are not attributed to user-authored stage text.</summary>
+    [field: NonSerialized]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsGenerated { get; init; }
     /// <summary>
     /// Gets the shader stage type.
     /// </summary>

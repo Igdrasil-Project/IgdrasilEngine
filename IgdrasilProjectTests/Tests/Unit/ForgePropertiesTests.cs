@@ -67,7 +67,8 @@ public class ForgePropertiesTests
         Assert.That(code,Does.Contain("Sampler2D Albedo")); Assert.That(code,Does.Contain("vk::binding(5, 0)"));
         Assert.That(code,Does.Contain("float2x2(_RunePropertyData[4].xy,_RunePropertyData[5].xy)"));
         Assert.That(code,Does.Contain("#define uGain Gain"));
-        Assert.That(code,Does.Not.Contain("static const"));
+        Assert.That(code,Does.Not.Contain("static const float Gain"));
+        Assert.That(code,Does.Not.Contain("static const float4 Tint"));
     }
 
     [TestCase(ShaderPropertyType.Double)]

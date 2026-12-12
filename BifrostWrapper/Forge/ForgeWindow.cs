@@ -3,7 +3,7 @@ using IgdrasilEngine.Engine.Bifrost.Forge.Interop;
 namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
 /// <summary>A native Forge window. Pump events with Update and dispose on the rendering thread.</summary>
-public sealed class ForgeWindow : ForgeObject
+public sealed partial class ForgeWindow : ForgeObject
 {
     internal ForgeWindow(ulong handle, ForgeContext context) : base(handle, context) { }
 
@@ -41,7 +41,7 @@ public sealed class ForgeWindow : ForgeObject
     public ForgeFrame? BeginFrame()
     {
         CheckUsable(); ForgeNative.Check(ForgeNative.BeginFrame(Handle, out var handle));
-        return handle == 0 ? null : new ForgeFrame(handle, Context!);
+        return handle == 0 ? null : new ForgeFrame(handle, Context!,_gpuProfilingEnabled);
     }
 
     /// <summary>Requests a new client size; Forge recreates presentation and depth resources as needed.</summary>

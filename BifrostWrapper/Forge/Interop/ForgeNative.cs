@@ -99,6 +99,22 @@ internal static unsafe class ForgeNative
     internal static extern int BeginFrame(ForgeSafeHandle window, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeFrameSize", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int FrameSize(ForgeSafeHandle frame, out uint width, out uint height);
+    [DllImport(Library, EntryPoint = "bfForgeGpuProfilingSupport", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int GpuProfilingSupport(ForgeSafeHandle window, out double periodNanoseconds, out uint validBits);
+    [DllImport(Library, EntryPoint = "bfForgeSetGpuProfiling", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetGpuProfiling(ForgeSafeHandle window, int enabled);
+    [DllImport(Library, EntryPoint = "bfForgeSetSceneLighting", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetSceneLighting(ForgeSafeHandle frame, ForgeLightData* lights, uint count, in IgdrasilEngine.Engine.Mathematics.Vectors.FVector4 ambient);
+    [DllImport(Library, EntryPoint = "bfForgePeekGpuProfile", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int PeekGpuProfile(ForgeSafeHandle window, out ForgeNativeGpuProfile header, out int ready);
+    [DllImport(Library, EntryPoint = "bfForgeReadGpuProfile", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int ReadGpuProfile(ForgeSafeHandle window, ulong serial, ForgeNativeGpuPass* passes, uint capacity, byte* labels, uint labelCapacity);
+    [DllImport(Library, EntryPoint = "bfForgeBeginGpuSection", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int BeginGpuSection(ForgeSafeHandle frame, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
+    [DllImport(Library, EntryPoint = "bfForgeEndGpuSection", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int EndGpuSection(ForgeSafeHandle frame);
+    [DllImport(Library, EntryPoint = "bfForgeLabelGpuPass", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int LabelGpuPass(ForgeSafeHandle frame, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
     [DllImport(Library, EntryPoint = "bfForgeCreateMesh", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateMesh(ForgeSafeHandle context, ForgeVertex* vertices, ulong vertexCount, uint* indices, ulong indexCount, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateTexture", CallingConvention = Convention, ExactSpelling = true)]

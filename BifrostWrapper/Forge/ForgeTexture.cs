@@ -5,7 +5,9 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 /// <summary>A native texture, image view and sampler. Materials retain assigned texture data.</summary>
 public sealed class ForgeTexture : ForgeObject
 {
-    internal ForgeTexture(ulong handle, ForgeContext context) : base(handle, context) { }
+    internal bool IsReadOnlyDefault { get; }
+    internal ForgeTexture(ulong handle, ForgeContext context, bool readOnlyDefault = false) : base(handle, context)
+    { IsReadOnlyDefault = readOnlyDefault; }
 
     /// <summary>Color format of this sampled view; None denotes a depth view.</summary>
     public ForgeRenderTargetColorFormat ColorFormat
@@ -17,7 +19,7 @@ public sealed class ForgeTexture : ForgeObject
     {
         CheckUsable();
         ForgeNative.Check(ForgeNative.RetainTexture(Handle, out var retained));
-        return new ForgeTexture(retained, Context!);
+        return new ForgeTexture(retained, Context!,IsReadOnlyDefault);
     }
 
     /// <summary>Exports three owned OS handles (Win32 NT handles or Linux FDs) exactly once, before external publication.</summary>
@@ -40,6 +42,7 @@ public sealed class ForgeTexture : ForgeObject
     public unsafe void Update(uint width, uint height, ReadOnlySpan<byte> rgba, bool srgb = true)
     {
         CheckUsable();
+        if (IsReadOnlyDefault) throw new InvalidOperationException("Shared default textures are read-only; create a texture for mutable data.");
         fixed (byte* pixels = rgba)
             ForgeNative.Check(ForgeNative.UpdateTexture(Handle, width, height, srgb ? 1 : 0, pixels, (ulong)rgba.Length));
     }

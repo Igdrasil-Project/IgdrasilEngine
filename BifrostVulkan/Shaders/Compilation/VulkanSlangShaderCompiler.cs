@@ -13,16 +13,39 @@ namespace IgdrasilEngine.Engine.Bifrost.Vulkan.Shaders.Compilation;
 public sealed class VulkanSlangShaderCompiler : IShaderCompiler
 {
     private readonly string _compilerPath;
+    private readonly Action? _compilationWait;
+    private readonly VulkanShaderDiskCache? _cache;
+    private readonly VulkanSlangCompilerOptions _options;
+    private long _cacheHits, _compilerInvocations;
+    /// <summary>Number of validated persistent cache hits on this compiler instance.</summary>
+    public long CacheHits => Interlocked.Read(ref _cacheHits);
+    /// <summary>Number of external compiler launch attempts on this compiler instance.</summary>
+    public long CompilerInvocations => Interlocked.Read(ref _compilerInvocations);
 
     /// <summary>
     /// Initializes a new Vulkan Slang compiler wrapper.
     /// </summary>
     /// <param name="compilerPath">The path to the <c>slangc</c> executable.</param>
-    public VulkanSlangShaderCompiler(string compilerPath = "slangc")
+    public VulkanSlangShaderCompiler(string compilerPath = "slangc") : this(compilerPath,null) { }
+    /// <summary>Creates a compiler with cooperative wait callbacks and optional persistent SPIR-V caching.</summary>
+    /// <param name="compilerPath">Slang executable.</param>
+    /// <param name="compilationWait">Called on the calling thread while waiting; exceptions cancel the compiler process.</param>
+    /// <param name="cacheDirectory">Explicit cache root, or null for application-local/per-user defaults.</param>
+    /// <param name="cacheEnabled">Whether self-contained, non-debug stages may use the persistent cache.</param>
+    public VulkanSlangShaderCompiler(string compilerPath, Action? compilationWait, string? cacheDirectory = null, bool cacheEnabled = true)
+        : this(compilerPath,compilationWait,cacheDirectory,cacheEnabled,new VulkanSlangCompilerOptions()) { }
+
+    /// <summary>Creates a compiler with a bounded process lifetime and cooperative caller-thread callbacks.</summary>
+    public VulkanSlangShaderCompiler(string compilerPath, Action? compilationWait, string? cacheDirectory, bool cacheEnabled, VulkanSlangCompilerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Timeout <= TimeSpan.Zero || options.Timeout > TimeSpan.FromHours(1)) throw new ArgumentOutOfRangeException(nameof(options));
+        _options = options;
         _compilerPath = string.IsNullOrWhiteSpace(compilerPath)
             ? throw new ArgumentException("Compiler path is required.", nameof(compilerPath))
             : compilerPath;
+        _compilationWait = compilationWait;
+        _cache = cacheEnabled ? new VulkanShaderDiskCache(cacheDirectory) : null;
     }
 
     /// <inheritdoc />
@@ -44,8 +67,13 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
 
     /// <inheritdoc />
     public ShaderCompilationResult Compile(ShaderCompilationRequest request)
+        => Compile(request,CancellationToken.None);
+
+    /// <summary>Compiles a stage; cancelling terminates the external compiler process tree and releases temporary files.</summary>
+    public ShaderCompilationResult Compile(ShaderCompilationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!CanCompile(request))
         {
@@ -53,6 +81,9 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
                 $"Compiler '{Name}' cannot compile backend '{request.BackendName}' with language '{request.Language}'.");
         }
 
+        var key = _cache is null ? null : VulkanShaderDiskCache.Key(request,ResolveCompilerPath(_compilerPath));
+        if (key is not null && _cache!.Read(key) is { } cached)
+        { Interlocked.Increment(ref _cacheHits); _compilationWait?.Invoke(); return Result(cached.Code,cached.Warnings); }
         var tempRoot = Path.Combine(Path.GetTempPath(), "bifrost-shaders", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempRoot);
 
@@ -60,11 +91,12 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
         {
             var sourcePath = PrepareSourceFile(request, tempRoot);
             var outputPath = Path.Combine(tempRoot, $"{request.Stage.Type}.spv");
-            var process = CreateProcess(request, sourcePath, outputPath);
+            using var process = CreateProcess(request, sourcePath, outputPath);
+            _compilationWait?.Invoke();
 
             try
             {
-                process.Start();
+                Interlocked.Increment(ref _compilerInvocations); process.Start();
             }
             catch (Win32Exception ex)
             {
@@ -73,9 +105,33 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
                     ex);
             }
 
-            var standardOutput = process.StandardOutput.ReadToEnd();
-            var standardError = process.StandardError.ReadToEnd();
-            process.WaitForExit();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(_options.Timeout);
+            using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,timeout.Token);
+            try
+            {
+                while (!process.WaitForExit(16))
+                { execution.Token.ThrowIfCancellationRequested(); _compilationWait?.Invoke(); }
+                // A descendant can inherit the pipes even after the compiler exits.
+                Task.WhenAll(outputTask,errorTask).WaitAsync(execution.Token).GetAwaiter().GetResult();
+            }
+            catch (Exception failure)
+            {
+                try { if (!process.HasExited) { process.Kill(true); process.WaitForExit(5000); } }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
+                if (failure is OperationCanceledException && !cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+                {
+                    try { Task.WhenAll(outputTask,errorTask).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(); }
+                    catch(Exception drainError) when(drainError is TimeoutException or IOException or ObjectDisposedException) { }
+                    var partialOutput=outputTask.IsCompletedSuccessfully ? outputTask.Result : "";
+                    var partialError=errorTask.IsCompletedSuccessfully ? errorTask.Result : "";
+                    throw new ShaderCompilationException($"Slang compilation timed out after {_options.Timeout.TotalSeconds:g} seconds for '{request.GetSourceIdentifier()}'.\n{partialOutput}\n{partialError}".TrimEnd(),failure);
+                }
+                throw;
+            }
+            var standardOutput = outputTask.GetAwaiter().GetResult();
+            var standardError = errorTask.GetAwaiter().GetResult();
 
             if (process.ExitCode != 0)
             {
@@ -86,22 +142,28 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
             if (!File.Exists(outputPath))
                 throw new ShaderCompilationException($"Slang compiler did not produce output for '{request.GetSourceIdentifier()}'.");
 
-            var artifact = new CompiledShaderArtifact(
-                request.Stage.Type,
-                ShaderArtifactFormat.SpirV,
-                File.ReadAllBytes(outputPath),
-                request.EntryPoint,
-                BackendName,
-                Name,
-                request.Target.Profile ?? VulkanShaderCompilationProfiles.SpirV);
-
+            var code = File.ReadAllBytes(outputPath);
             var warnings = CollectWarnings(standardOutput, standardError);
-            return new ShaderCompilationResult(Name, request.Target, [artifact], warnings);
+            if (key is not null) _cache!.Write(key,code,warnings);
+            return Result(code,warnings);
         }
         finally
         {
             if (Directory.Exists(tempRoot))
                 Directory.Delete(tempRoot, true);
+        }
+        ShaderCompilationResult Result(byte[] code, IReadOnlyList<string> warnings)
+        {
+            var artifact = new CompiledShaderArtifact(
+                request.Stage.Type,
+                ShaderArtifactFormat.SpirV,
+                code,
+                request.EntryPoint,
+                BackendName,
+                Name,
+                request.Target.Profile ?? VulkanShaderCompilationProfiles.SpirV);
+
+            return new ShaderCompilationResult(Name, request.Target, [artifact], warnings);
         }
     }
 

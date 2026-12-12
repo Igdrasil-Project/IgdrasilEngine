@@ -174,7 +174,7 @@ PASS below requires executed GPU/CPU assertions, not source inspection alone.
 | Sequential graphics/compute/transfer/presentation | PASS | Existing compute/ID/readback/presentation tests plus new chain |
 | Resource recreation has no observed lifetime violations | PASS | Captured validation logs, in-flight replacement and dispose-before-Present |
 | Default complete test-host build | PASS | Ordinary build exit 0 after Rune migration; both files included |
-| GPU geometry/fullscreen/effect/frame timestamp durations | NOT EXECUTED | Deferred: native Core query-pool/timestamp support is absent |
+| GPU geometry/fullscreen/compute/frame timestamp durations | PASS | Timestamp follow-up: Intel/NVIDIA and Linux/lavapipe, per-slot deferred queries |
 
 Minimize validation requests minimization and accepts either suspension or a
 valid cancellable acquired frame as allowed by the window system, then verifies
@@ -213,8 +213,8 @@ still requires the producer's matrix. InverseView is not a new builtin.
 
 Workbench SSR now writes to a scene-sized Reflections target and a separate
 Present pass scales color to the output, keeping SSR depth/projection aspects
-aligned without altering the solver. GPU timestamps remain deferred as described
-in the architecture page. The ShaderProgram test-host compile blocker is resolved.
+aligned without altering the solver. GPU timestamps are implemented by the follow-up
+described below. The ShaderProgram test-host compile blocker is resolved.
 
 ## Explicitly edited source/documentation files
 
@@ -288,3 +288,74 @@ render-target-smoke project/program, and the task's Python transformation and
 inventory helpers. Native outputs are Bifrost/bin/win-x64/Release/Bifrost.dll
 and Bifrost/bin/linux-x64/Release/libBifrost.so. Build logs list compiler-generated
 object/PDB outputs. No commits or history operations were performed.
+
+## GPU timestamp profiling follow-up
+
+GPU profiling is now implemented across Core, Vulkan, native Forge/C ABI and C#.
+It is opt-in per window. Per-slot query pools reset/write on GPU and are harvested
+only after nonblocking fence completion plus query availability, without WAIT.
+Logical geometry sections retain the existing physical batching. Compute,
+fullscreen, manual and implicit presentation passes all contribute timestamp pairs.
+Snapshots include serial, pass order/kind, actual dimensions and coalesced count.
+See the [profiling guide](../../../../BifrostWrapper/Docs/forge/gpu-profiling/).
+
+### Windows
+
+The final clean MSVC Release x64 build passed with zero errors and five existing
+warnings (artifacts/gpu-profile-forge-native.log). The ordinary full managed test
+host compiled without source exclusions as part of the profiling tests.
+
+The focused suite passed **9 tests on Intel and 9 on NVIDIA**, zero failures/skips:
+eight ABI/capability/result-copy cases and the actual Vulkan profiling scenario.
+The scenario verifies nonzero frame/pass durations, UTF-8 labels, logical sections
+inside a merged geometry batch, unchanged output pixels, mixed compute/fullscreen
+order, actual resized target dimensions, pool growth and slot reuse, cancellation,
+callback failure, default-off/toggle behavior, bounded coalescing and polling
+completion without starting another frame. No GPU readback/wait is used to make
+the queried profile ready; pixel equivalence readback occurs after harvesting.
+
+Logs: artifacts/gpu-profile-intel.log, gpu-profile-nvidia.log and the corresponding
+*-validation.log files. Neither validation log contains errors, VUIDs or sync hazards.
+
+The expanded rendering/Rune/packing/runtime run returned **141 PASS, 1 FAIL, 0 SKIP**
+(artifacts/gpu-profile-regression.log and gpu-profile-results/gpu-profile.trx).
+That historical failure was WorkbenchDiffuseAndUnmodifiedSsrFragmentExecuteAsIndependentCameraEffect:
+it required the removed combined RenderWorkbench/Shaders/ssr.rune fixture before
+GPU work. The later scene-lighting follow-up, with developer approval, replaced
+that obsolete comparison with actual independent diffuse/SSR GPU execution.
+The test remains in the ordinary host, and no production shader was changed.
+See the [current scene-lighting validation report](../../scene-lighting/validation/)
+for the final expanded suite; the old combined fixture is no longer required.
+
+### Linux
+
+The CMake native build and existing smoke-harness publish passed
+(artifacts/gpu-profile-linux-native.log, gpu-profile-linux-publish.log).
+The same central ForgeGpuProfilingScenario passed under Debian Xvfb/lavapipe,
+including the stronger duration/callback assertions, with zero Vulkan validation
+errors (artifacts/gpu-profile-linux.log, gpu-profile-linux-validation.log).
+This verifies software Vulkan on Linux; hardware validation was on Windows.
+
+The existing native CPU suite also passed with two new checks in FrameTests.cpp:
+unsignaled slot polling must not wait/reset fences, and timestamp delta conversion
+must handle 36-bit and 64-bit wrap plus the device tick period. It was built from
+the existing test/Core sources with g++ using artifacts/gpu-profile-native-tests.rsp;
+logs are gpu-profile-native-tests-build.log and gpu-profile-native-tests.log.
+
+The GPU interval excludes CPU recording/acquisition/presentation, and overlapping
+pass intervals need not sum to frame time. Public polling introduces no completion
+waits; the ordinary scheduler's existing BeginFrame synchronization is preserved.
+
+## Scene lighting and PBR infrastructure follow-up
+
+ECS directional/point/spot components and scene ambient now feed a shared
+snapshot/SSBO contract. Rune exposes camera position/inverse view and lighting
+built-ins through reserved set 1, while FrameUniforms and set 0 remain compatible.
+Material black/neutral-normal defaults and explicit asset color spaces build on
+the existing eight samplers. SceneCamera.SceneColorFormat opts into HDR scene and
+effect ping-pong targets without changing the LDR default.
+
+The dedicated RenderWorkbench lighting scene uses 25 independent materials and
+four light sources. Windows/Linux actual GPU data/pixel checks, native/managed
+builds, acceptance statuses and logs are recorded in the
+[scene-lighting report](../../scene-lighting/validation/).

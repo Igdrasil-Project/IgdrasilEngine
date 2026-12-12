@@ -1,40 +1,36 @@
 Shader "test"
 {
-    Pass "Main"
+    Properties
     {
+        Vector4 Tint "Main Tint" = (0.2, 0.4, 0.6, 1)
+        Texture2D MainTex = "white"
+    }
+    Bindings
+    {
+        Property Tint -> color
+        Property MainTex -> tex
+        Engine Projection -> projection
+    }
+    Pass "Forward"
+    {
+        Draw Scene
         Vertex = """
-        #version 330 core
-        
-        layout(location = 0) in vec2 Position;
-        layout(location = 1) in vec2 UV;
-        
-        uniform mat4 transform;
-        uniform float zIndex;
-        
-        out vec2 uv;
-        
-        void main(void)
+        struct Output { float4 position : SV_Position; float2 uv : TEXCOORD0; };
+        [[vk::binding(0,0)]] cbuffer FrameData
         {
-            uv = UV;
-        
-            vec4 pos = transform * vec4(Position, zIndex, 1.0);
-            gl_Position = pos;
-        }                             
+            column_major float4x4 model;
+            column_major float4x4 view;
+        };
+        Output main(float3 position : POSITION, float2 uv : TEXCOORD0)
+        {
+            Output result;
+            result.position = mul(projection, mul(view, mul(model, float4(position,1))));
+            result.uv = uv;
+            return result;
+        }
         """
         Fragment = """
-        #version 330
-        
-        out vec4 outputColor;
-        
-        uniform vec4 color;
-        in vec2 uv;
-        
-        uniform sampler2D tex;
-        
-        void main()
-        {
-            outputColor = texture(tex, uv) * color;
-        }
+        float4 main(float2 uv : TEXCOORD0) : SV_Target { return tex.Sample(uv) * color; }
         """
     }
 }

@@ -7,13 +7,13 @@ internal sealed class SceneRenderTargets : IDisposable
     internal ForgeRenderTarget Scene { get; }
     internal ForgeRenderTarget First { get; }
     internal ForgeRenderTarget Second { get; }
-    internal SceneRenderTargets(ForgeContext context, uint width, uint height)
+    internal SceneRenderTargets(ForgeContext context, uint width, uint height, ForgeRenderTargetColorFormat colorFormat = ForgeRenderTargetColorFormat.Rgba8)
     {
-        Scene = context.CreateRenderTarget(new(width,height));
+        Scene = context.CreateRenderTarget(new(width,height) { ColorFormat = colorFormat });
         try
         {
-            First = context.CreateRenderTarget(new(width,height));
-            try { Second = context.CreateRenderTarget(new(width,height)); }
+            First = context.CreateRenderTarget(new(width,height) { ColorFormat = colorFormat });
+            try { Second = context.CreateRenderTarget(new(width,height) { ColorFormat = colorFormat }); }
             catch { First.Dispose(); throw; }
         }
         catch { Scene.Dispose(); throw; }

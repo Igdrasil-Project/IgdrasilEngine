@@ -13,6 +13,7 @@ namespace bifrost::forge::detail
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         Shader* shader = nullptr;
         ComputePipeline* pipeline = nullptr;
+        bool usesSceneResources = false;
         Format outputFormat = Format::R8G8B8A8Unorm;
         std::shared_ptr<TextureState> fallback;
         ~ComputeProgramState();

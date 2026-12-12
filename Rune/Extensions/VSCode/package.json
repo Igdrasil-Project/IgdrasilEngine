@@ -1,0 +1,171 @@
+{
+  "name": "igdrasil-rune",
+  "displayName": "Igdrasil Rune",
+  "description": "Rune shader language, embedded Slang and shared language server.",
+  "publisher": "igdrasil",
+  "version": "0.4.0",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:rune"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "scripts": {
+    "prepare-shared": "node scripts/prepare.mjs",
+    "test": "node test/grammar.cjs && node test/run.cjs",
+    "package": "npm run prepare-shared && vsce package --allow-missing-repository --out ../../../artifacts/rune/igdrasil-rune-0.4.0.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "3.6.2",
+    "@vscode/test-electron": "2.5.2",
+    "vscode-textmate": "9.2.0",
+    "vscode-oniguruma": "2.0.1"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "rune",
+        "aliases": [
+          "Rune"
+        ],
+        "extensions": [
+          ".rune"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "rune-slang",
+        "aliases": [
+          "Rune Embedded Slang"
+        ],
+        "configuration": "./slang-language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rune",
+        "scopeName": "source.rune",
+        "path": "./syntaxes/rune.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.slang": "rune-slang"
+        }
+      },
+      {
+        "language": "rune-slang",
+        "scopeName": "source.slang",
+        "path": "./syntaxes/slang.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "rune.restartLanguageServer",
+        "title": "Rune: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "Rune",
+      "properties": {
+        "rune.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Language server executable or DLL; empty uses the bundled server."
+        },
+        "rune.dotnetPath": {
+          "type": "string",
+          "default": "dotnet",
+          "description": ".NET host for framework-dependent server DLLs."
+        },
+        "rune.slangCompilerPath": {
+          "type": "string",
+          "default": "slangc",
+          "description": "Slang compiler executable. Vulkan SDK and packaged tool discovery remain supported."
+        },
+        "rune.slangDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable deep Slang diagnostics; requires slangc. Syntax analysis remains available without it."
+        },
+        "rune.slangLanguageServerPath": {
+          "type": "string",
+          "default": "",
+          "description": "slangd executable; empty discovers it beside slangc or on PATH."
+        },
+        "rune.clangFormatPath": {
+          "type": "string",
+          "default": "clang-format",
+          "description": "clang-format executable used by slangd to format embedded stages."
+        },
+        "rune.slangLanguageServices": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable embedded Slang navigation, references, rename and formatting using slangd."
+        },
+        "rune.staticAnalysis": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report unused local variables and parameters using compiler-resolved references."
+        },
+        "rune.diagnosticDebounce": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "default": 300
+        },
+        "rune.compilationTimeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "default": 10000,
+          "description": "Per-stage compiler timeout in milliseconds."
+        },
+        "rune.logLevel": {
+          "type": "string",
+          "enum": [
+            "off",
+            "error",
+            "verbose"
+          ],
+          "default": "error"
+        },
+        "rune.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off"
+        },
+        "rune.autoDownloadTools": {
+          "type": "boolean",
+          "default": true,
+          "description": "Download missing pinned slangc, slangd and clang-format into the shared user cache. Requires internet on first use."
+        },
+        "rune.toolchainCachePath": {
+          "type": "string",
+          "default": "",
+          "description": "Shared native tool cache; empty uses the user cache directory."
+        }
+      }
+    },
+    "snippets": [
+      {
+        "language": "rune",
+        "path": "./snippets.json"
+      }
+    ]
+  }
+}

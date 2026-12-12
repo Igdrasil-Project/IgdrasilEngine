@@ -33,12 +33,14 @@ namespace bifrost::forge
         Frame result;
         if (!_state || _state->closed) return result;
         if (_state->active) throw std::logic_error("Forge window already has an active frame.");
+        _state->CollectGpuProfiles();
         const auto next = _state->loop->BeginFrame();
         if (next.status == FrameStatus::SurfaceLost) throw std::runtime_error("Forge window surface was lost.");
         if (next.status != FrameStatus::Ready) return result;
         _state->current = next.frame; _state->active = true;
         try
         {
+            _state->CollectGpuProfiles();
             auto& slot = _state->slots.at(next.frame.slot);
             // The slot fence has completed. Reuse descriptor sets instead of freeing
             // them: Vulkan descriptor destruction conservatively waits the whole device.

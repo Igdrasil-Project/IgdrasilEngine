@@ -1,0 +1,94 @@
+[
+  {
+    "runtimeIdentifier": "win-x64",
+    "executables": [
+      "bin/slangc.exe",
+      "bin/slangd.exe"
+    ],
+    "version": "2026.23",
+    "url": "https://github.com/shader-slang/slang/releases/download/v2026.23/slang-2026.23-windows-x86_64.zip",
+    "name": "slang",
+    "sha256": "9fce5e31cc458a6e5752843c7b32f2f3c523efffdc65fad2031208fc0495c8b2",
+    "size": 64369433
+  },
+  {
+    "runtimeIdentifier": "win-x64",
+    "executables": [
+      "clang_format/data/bin/clang-format.exe"
+    ],
+    "version": "21.1.7",
+    "url": "https://files.pythonhosted.org/packages/65/f0/4f022ef2fa708e47aff7e9dcaff6d93b53c666211e94e99c8241eb9d1624/clang_format-21.1.7-py2.py3-none-win_amd64.whl",
+    "name": "clang-format",
+    "sha256": "58ec6d955f1e8bf14a871562d961db114025a74bb990cdcbeb88d8563dd6f8a9",
+    "size": 1426237
+  },
+  {
+    "runtimeIdentifier": "win-arm64",
+    "executables": [
+      "bin/slangc.exe",
+      "bin/slangd.exe"
+    ],
+    "version": "2026.23",
+    "url": "https://github.com/shader-slang/slang/releases/download/v2026.23/slang-2026.23-windows-aarch64.zip",
+    "name": "slang",
+    "sha256": "1305277cb0632326792cd4d57046ad08ad1588bc17d3d56e1a8183df3f7fc855",
+    "size": 29765388
+  },
+  {
+    "runtimeIdentifier": "win-arm64",
+    "executables": [
+      "clang_format/data/bin/clang-format.exe"
+    ],
+    "version": "21.1.7",
+    "url": "https://files.pythonhosted.org/packages/3d/9f/b01f6ebe9a1079bb2624df0b07e813059a0a71fdfb9c61f20c69595920e2/clang_format-21.1.7-py2.py3-none-win_arm64.whl",
+    "name": "clang-format",
+    "sha256": "217b4a9e55d2014797319d99a27acc4dccbe4ab8530f7b18e06e3fb0657aafa5",
+    "size": 1327064
+  },
+  {
+    "runtimeIdentifier": "linux-x64",
+    "executables": [
+      "bin/slangc",
+      "bin/slangd"
+    ],
+    "version": "2026.23",
+    "url": "https://github.com/shader-slang/slang/releases/download/v2026.23/slang-2026.23-linux-x86_64-glibc-2.27.zip",
+    "name": "slang",
+    "sha256": "21235a8cf1af61b530a0829d16469f3bce29c4bb2014b1594b2e4d50c0187756",
+    "size": 34250280
+  },
+  {
+    "runtimeIdentifier": "linux-x64",
+    "executables": [
+      "clang_format/data/bin/clang-format"
+    ],
+    "version": "21.1.7",
+    "url": "https://files.pythonhosted.org/packages/c4/dc/7fc9ce13bca1167273b40725aaf26b4a087398a617b778e23783258b3a13/clang_format-21.1.7-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "name": "clang-format",
+    "sha256": "3ef0603809f2684cb9eea8898f5cc5ac9e2d3ff3f49e3038aef05edf45286c8b",
+    "size": 1804639
+  },
+  {
+    "runtimeIdentifier": "linux-arm64",
+    "executables": [
+      "bin/slangc",
+      "bin/slangd"
+    ],
+    "version": "2026.23",
+    "url": "https://github.com/shader-slang/slang/releases/download/v2026.23/slang-2026.23-linux-aarch64-glibc-2.28.zip",
+    "name": "slang",
+    "sha256": "9047f33a1adbe49ec90deb1bfe635ca0d30b71f277a796ccb8efe0519d473f8a",
+    "size": 33788238
+  },
+  {
+    "runtimeIdentifier": "linux-arm64",
+    "executables": [
+      "clang_format/data/bin/clang-format"
+    ],
+    "version": "21.1.7",
+    "url": "https://files.pythonhosted.org/packages/f0/41/b7597d01a118c2a2adf5ca2186ffa230e6e1bcc08b424813a2a09f9b3205/clang_format-21.1.7-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+    "name": "clang-format",
+    "sha256": "b915e27db1e4e6ad71db6d34936efcf6f05e751cc32cde1e5596bb26b2dd4d1f",
+    "size": 1725382
+  }
+]

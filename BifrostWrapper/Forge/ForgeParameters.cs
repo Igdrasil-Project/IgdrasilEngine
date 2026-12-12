@@ -65,6 +65,12 @@ public sealed class ForgeParameters : IDisposable
         }
         Changed();
     }
+
+    /// <summary>Determines whether this parameter collection contains a property with the specified name.</summary>
+    /// <param name="name">The property name to search for.</param>
+    /// <returns>True if a property with the specified name exists; otherwise, false.</returns>
+    public bool Has(string name) => Layout.Properties.Any(property => property.Name == name);
+
     /// <summary>Sets a Float property for subsequent draws/dispatches.</summary>
     public void SetFloat(string name, float value) => Floats(name,ShaderPropertyType.Float,[value]);
     /// <summary>Sets an Int property.</summary>
@@ -103,7 +109,7 @@ public sealed class ForgeParameters : IDisposable
     private static ForgeTexture Retain(ForgeTexture texture)
     {
         texture.CheckUsable(); ForgeNative.Check(ForgeNative.RetainTexture(texture.Handle,out var result));
-        return new ForgeTexture(result,texture.Context!);
+        return new ForgeTexture(result,texture.Context!,texture.IsReadOnlyDefault);
     }
     /// <summary>Resolves unassigned sampled-texture defaults through the application's asset loader. Returned source handles remain loader-owned.</summary>
     /// <param name="loader">Loads a path or asset identifier declared as the property's default.</param>
@@ -113,8 +119,19 @@ public sealed class ForgeParameters : IDisposable
         foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D))
         {
             var entry = Layout.FindTexture(property.Name); var path = (string)property.CreateDefaultValue()!;
-            if (!_textureAssigned[entry.Texture] && path.Length != 0 && !path.Equals("white",StringComparison.OrdinalIgnoreCase))
+            if (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path))
                 SetTexture(property.Name,loader(path) ?? throw new InvalidOperationException($"Texture loader returned null for '{path}'."));
+        }
+    }
+    private static bool IsDefaultTexture(string name) => name.Equals("white",StringComparison.OrdinalIgnoreCase) || name.Equals("black",StringComparison.OrdinalIgnoreCase) || name.Equals("normal",StringComparison.OrdinalIgnoreCase);
+    internal void ResolveDefaultTextures(ForgeContext context)
+    {
+        foreach (var property in Layout.Properties)
+        {
+            if (property.Type != ShaderPropertyType.Texture2D) continue;
+            var entry = Layout.FindTexture(property.Name); var name = (string)property.CreateDefaultValue()!;
+            if (_textureAssigned[entry.Texture] || !IsDefaultTexture(name) || name.Equals("white",StringComparison.OrdinalIgnoreCase)) continue;
+            using var texture = context.GetDefaultTexture(name); SetTexture(property.Name,texture);
         }
     }
     internal void ValidateTextures()
@@ -123,7 +140,7 @@ public sealed class ForgeParameters : IDisposable
         foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D))
         {
             var entry = Layout.FindTexture(property.Name); var path = (string)property.CreateDefaultValue()!;
-            if ((property.Type == ShaderPropertyType.UIntTexture2D && _textures[entry.Texture] is null) || (!_textureAssigned[entry.Texture] && path.Length != 0 && !path.Equals("white",StringComparison.OrdinalIgnoreCase)))
+            if ((property.Type == ShaderPropertyType.UIntTexture2D && _textures[entry.Texture] is null) || (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path)))
                 throw new InvalidOperationException($"Texture property '{property.Name}' default '{path}' is not loaded. Use SetTexture or LoadTextures.");
         }
     }

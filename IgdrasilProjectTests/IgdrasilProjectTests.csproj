@@ -24,6 +24,9 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\Rune\Rune.Backends.Slang\Rune.Backends.Slang.csproj" />
+        <ProjectReference Include="..\Rune\Rune.LanguageServer\Rune.LanguageServer.csproj" />
+        <ProjectReference Include="..\Rune\Tests\Fixtures\CompilerFixture\CompilerFixture.csproj" ReferenceOutputAssembly="false" />
         <Using Include="NUnit.Framework"/>
         <Compile Include="..\Bifrost\Examples\SharedBenchmark\*.cs" Link="Benchmark\%(Filename)%(Extension)" />
         <Compile Include="..\Bifrost\Examples\ForgeCube.CSharp\CubeData.cs" Link="Benchmark\CubeData.cs" />
@@ -32,6 +35,9 @@
     <ItemGroup>
       <None Include="..\DotJavaTests\JavaCode\**\*.*">
         <Link>JavaCode\%(RecursiveDir)%(Filename)%(Extension)</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Update="Assets\*.shader;Assets\deprecated.shader.xml">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
       <None Update="Assets\Fonts\Silkscreen-Regular.ttf">
@@ -89,4 +95,4 @@
       <Folder Include="TestData\Mlc\" />
     </ItemGroup>
 
-</Project>
+<ItemGroup><None Include="../Rune/Tests/Assets/*.rune" Link="Assets/Rune/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" /></ItemGroup></Project>

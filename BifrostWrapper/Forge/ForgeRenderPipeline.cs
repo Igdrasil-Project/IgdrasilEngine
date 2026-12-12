@@ -132,7 +132,8 @@ public sealed partial class ForgeRenderPipeline : IDisposable
             if (!ReferenceEquals(bound.Context,_context)) throw new ArgumentException("External target belongs to another context.");
             var expected = declaration.GetOptions(width,height); var actual = bound.Options;
             if (expected.Width != actual.Width || expected.Height != actual.Height || expected.Samples != actual.Samples ||
-                expected.DepthFormat != actual.DepthFormat || expected.Storage != actual.Storage || !expected.GetColorFormats().SequenceEqual(actual.GetColorFormats()))
+                (expected.DepthFormat != ForgeRenderTargetDepthFormat.None && expected.DepthFormat != actual.DepthFormat) ||
+                (expected.Storage && !actual.Storage) || !expected.GetColorFormats().SequenceEqual(actual.GetColorFormats()))
                 throw new ArgumentException($"External target '{declaration.Name}' has incompatible dimensions or attachments.");
         }
         if (_width == width && _height == height && imports.All(target => _targets.TryGetValue(target.Name,out var previous) && ReferenceEquals(previous,bindings![target.Name]))) return;

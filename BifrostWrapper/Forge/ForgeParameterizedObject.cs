@@ -40,7 +40,7 @@ public abstract class ForgeParameterizedObject : ForgeObject
     public void LoadTextures(Func<string,ForgeTexture> loader) => Parameters.LoadTextures(loader);
     internal unsafe void FlushParameters()
     {
-        CheckUsable(); Parameters.ValidateTextures(); if (!Parameters.Dirty) return;
+        CheckUsable(); Parameters.ResolveDefaultTextures(Context!); Parameters.ValidateTextures(); if (!Parameters.Dirty) return;
         fixed (byte* bytes = Parameters.Data)
             ForgeNative.Check(_compute ? ForgeNative.SetComputeParameters(Handle,bytes,(uint)Parameters.Data.Length) : ForgeNative.SetMaterialParameters(Handle,bytes,(uint)Parameters.Data.Length));
         for (var index = 0; index < Parameters.Textures.Count; index++)

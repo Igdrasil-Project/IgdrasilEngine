@@ -89,6 +89,7 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         }
         if (request.UseForgeParameters)
         {
+            sourceBuilder.AppendLine(ForgeSceneShaderDeclarations.Source);
             sourceBuilder.AppendLine("[[vk::binding(14, 0)]] cbuffer RuneCameraParameters { float4 _RuneCameraPadding[15]; float4 _RuneCameraColumns[8]; float4 _RuneViewportDimensions; float4 _RuneOutputDimensions; };");
             sourceBuilder.AppendLine("static float4x4 RuneView = transpose(float4x4(_RuneCameraPadding[4], _RuneCameraPadding[5], _RuneCameraPadding[6], _RuneCameraPadding[7]));");
             sourceBuilder.AppendLine("static float2 RuneViewportSize = _RuneViewportDimensions.xy;");
@@ -143,6 +144,13 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
                 code = main.Replace(code,$"[numthreads({execution.ThreadsX}, {execution.ThreadsY}, {execution.ThreadsZ})] void main(",1);
             }
         }
+        var prefixLines = sourceBuilder.ToString().Count(character => character=='\n');
+        if (!request.Stage.IsGenerated && (request.Stage.SourceMap ?? stage.SourceMap) is { } mapping)
+        {
+            // Restore stripped indentation so compiler columns are original Rune columns.
+            sourceBuilder.AppendLine($"#line {mapping.FirstLine+1} \"{mapping.Document.Replace("\\","\\\\",StringComparison.Ordinal).Replace("\"","\\\"",StringComparison.Ordinal)}\"");
+            code = mapping.RestoreIndentation(code);
+        }
         sourceBuilder.AppendLine(code);
 
         var loweredStage = new ShaderStageDefinition(
@@ -150,7 +158,7 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             ShaderSourceLanguage.Slang,
             request.EntryPoint,
             sourcePath: null,
-            code: sourceBuilder.ToString());
+            code: sourceBuilder.ToString()) { SourceMap = !request.Stage.IsGenerated && (request.Stage.SourceMap ?? stage.SourceMap) is { } originalMap ? originalMap with { GeneratedPrefixLines = prefixLines } : null, IsGenerated = request.Stage.IsGenerated };
 
         return new RuneToSlangLoweringResult(loweredStage, warnings);
     }
@@ -171,6 +179,8 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
 
     private static ShaderPassDefinition SelectPass(RuneShaderDefinition definition, ShaderCompilationRequest request)
     {
+        if (request.PassName is not null)
+            return definition.Passes.SingleOrDefault(pass => pass.Name == request.PassName) ?? throw new ShaderCompilationException($"Unknown Rune pass '{request.PassName}'.");
         if (!string.IsNullOrWhiteSpace(request.DebugName))
         {
             var passByName = definition.Passes.FirstOrDefault(pass =>

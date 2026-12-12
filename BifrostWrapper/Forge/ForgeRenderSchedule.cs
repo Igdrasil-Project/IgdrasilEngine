@@ -60,7 +60,8 @@ public sealed class ForgeRenderSchedule
             if (geometryPending && !hasWindowBatch)
             {
                 started = true; frame.SetView(view ?? new ForgeView()); frame.BeginPass(GeometryTarget);
-                Geometry!(frame); frame.EndPass(); geometryPending = false;
+                frame.BeginGpuSection("Scene/Geometry"); Geometry!(frame); frame.EndGpuSection();
+                frame.EndPass(); geometryPending = false;
             }
             for (var index = 0; index < plan.Passes.Count;)
             {
@@ -84,7 +85,7 @@ public sealed class ForgeRenderSchedule
                 {
                     frame.SetView(view ?? new ForgeView()); frame.BeginPass(target,execution.ToPassOptions());
                     if (geometryPending && ReferenceEquals(target,GeometryTarget) && execution.Order == 0 && execution.ToPassOptions() == new ForgeRenderPassOptions())
-                    { Geometry!(frame); geometryPending = false; }
+                    { frame.BeginGpuSection("Scene/Geometry"); Geometry!(frame); frame.EndGpuSection(); geometryPending = false; }
                     foreach (var item in batch) Record(item,false);
                     frame.EndPass();
                 }
@@ -107,12 +108,12 @@ public sealed class ForgeRenderSchedule
             if (node.Pass.Execution?.Scope == ShaderPassScope.Object)
                 foreach (var draw in submission.Objects)
                 {
-                    submission.Pipeline.ExecutePass(frame,node.Pass,draw,submission.Texture,view,managePass,submission.WindowTarget);
+                    submission.Pipeline.ExecutePass(frame,node.Pass,draw,submission.Texture,view,managePass,submission.WindowTarget,node.Key);
                     PassExecuted?.Invoke(node.Key);
                 }
             else
             {
-                submission.Pipeline.ExecutePass(frame,node.Pass,DrawAll,submission.Texture,view,managePass,submission.WindowTarget);
+                submission.Pipeline.ExecutePass(frame,node.Pass,DrawAll,submission.Texture,view,managePass,submission.WindowTarget,node.Key);
                 PassExecuted?.Invoke(node.Key);
             }
         }

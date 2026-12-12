@@ -1,0 +1,202 @@
+Shader "Lit"
+{
+    Properties
+    {
+        Vector4 Tint = (1, 1, 1, 1)
+        Texture2D Albedo = "white"
+        Texture2D Normal = "normal"
+        Texture2D Roughness = "white"
+        Texture2D Metallic = "black"
+        Texture2D Occlusion = "white"
+        Texture2D Emission = "black"
+        
+        Float NormalStrength = 1
+        Float RoughnessFactor = 1
+        Float MetallicFactor = 1
+        Float EmissionIntensity = 1
+    }
+
+Pass "Forward"
+    {
+        Draw Scene
+        Target Window
+
+        DepthTest On
+        DepthWrite On
+        DepthCompare Less
+
+        Vertex = """
+            struct Input
+            {
+                [[vk::location(0)]] float3 position : POSITION;
+                [[vk::location(1)]] float2 uv : TEXCOORD0;
+                [[vk::location(2)]] float3 normal : NORMAL;
+            };
+
+            struct Output
+            {
+                float4 position : SV_Position;
+
+                [[vk::location(0)]] float2 uv : TEXCOORD0;
+                [[vk::location(1)]] float3 normal : NORMAL;
+                [[vk::location(2)]] float3 worldPosition : TEXCOORD1;
+            };
+
+            [[vk::binding(0,0)]] cbuffer FrameData
+            {
+                column_major float4x4 model;
+                column_major float4x4 view;
+                column_major float4x4 projection;
+            };
+
+            float3 TransformNormal(float3 normal)
+            {
+                float3x3 m = (float3x3)model;
+
+                float3 x = mul(m, float3(1, 0, 0));
+                float3 y = mul(m, float3(0, 1, 0));
+                float3 z = mul(m, float3(0, 0, 1));
+
+                float3 nx = cross(y, z);
+                float3 ny = cross(z, x);
+                float3 nz = cross(x, y);
+
+                float det = dot(x, nx);
+
+                return normalize(
+                    (nx * normal.x +
+                     ny * normal.y +
+                     nz * normal.z) * sign(det)
+                );
+            }
+
+            Output main(Input input)
+            {
+                Output o;
+
+                float4 worldPosition =
+                    mul(model, float4(input.position, 1));
+
+                o.position = mul(
+                    projection,
+                    mul(view, worldPosition)
+                );
+
+                o.uv = input.uv;
+                o.normal = TransformNormal(input.normal);
+                o.worldPosition = worldPosition.xyz;
+
+                return o;
+            }
+        """
+
+        Fragment = """
+            struct Input
+            {
+                [[vk::location(0)]] float2 uv : TEXCOORD0;
+                [[vk::location(1)]] float3 normal : NORMAL;
+                [[vk::location(2)]] float3 worldPosition : TEXCOORD1;
+            };
+            struct LightSample
+            {
+                float3 direction;
+                float3 radiance;
+            };
+            
+            LightSample SampleLight(float3 position, int index)
+            {
+                RuneLightData data = RuneLights[index];
+                LightSample light;
+                switch((uint)data.directionType.w) {
+                    case RuneLightDirectional:
+                    {
+                        light.direction = -data.directionType.xyz;
+                        light.radiance = data.colorIntensity.rgb * data.colorIntensity.a;
+                        break;
+                    }
+                    case RuneLightPoint:
+                    {
+                        float3 toLight = data.positionRange.xyz - position;
+                        light.direction = normalize(toLight);
+                        float distanceSquared = dot(toLight, toLight);
+                        float rangeFactor = saturate(
+                            1.0 - distanceSquared /
+                            max(data.positionRange.w * data.positionRange.w, 0.0001)
+                        );
+                                        
+                        float attenuation =
+                            rangeFactor * rangeFactor /
+                            max(distanceSquared, 0.0001);
+                        light.radiance = data.colorIntensity.rgb * data.colorIntensity.a * attenuation;
+                        break;
+                    }
+                    case RuneLightSpot:
+                    {
+                        float3 toLight = data.positionRange.xyz - position;
+                        light.direction = normalize(toLight);
+                        float distanceSquared = dot(toLight, toLight);
+                        float rangeFactor = saturate(
+                            1.0 - distanceSquared /
+                            max(data.positionRange.w * data.positionRange.w, 0.0001)
+                        );
+                                        
+                        float attenuation =
+                            rangeFactor * rangeFactor /
+                            max(distanceSquared, 0.0001);
+                        float angle = dot(data.directionType.xyz, -light.direction);
+                        float spotAttenuation = smoothstep(
+                            data.parameters.y,
+                            data.parameters.x,
+                            angle
+                        );
+                        light.radiance = data.colorIntensity.rgb * data.colorIntensity.a * attenuation * spotAttenuation;
+                        break;
+                    }
+                    default:
+                    {
+                        light.direction = float3(0, 0, 0);
+                        light.radiance = float3(0, 0, 0);
+                        break;
+                    }
+
+                }
+                return light;
+            }
+
+            float3 EvaluateBRDF(
+                float3 normal,
+                float3 worldPosition
+            )
+            {
+                float3 accumulator = 0;
+                for (int i = 0; i < RuneLightCount; i++) {
+                    LightSample sample = SampleLight(worldPosition, i);
+                    
+                    float3 N = normalize(normal);
+                    float3 L = sample.direction;
+                
+                    float NdotL = saturate(dot(N, L));
+                
+                    accumulator += sample.radiance * NdotL;
+                }
+                return accumulator;
+            }
+
+            float4 main(Input input) : SV_Target
+            {
+                float4 albedo = Albedo.Sample(input.uv) * Tint;
+
+                float3 diffuse =
+                    EvaluateBRDF(input.normal, input.worldPosition);
+
+                
+                float2 cell = floor(input.uv * 32.0);
+                albedo.rgb *= fmod(cell.x + cell.y, 2.0);
+                return float4(
+                    albedo.rgb * diffuse,
+                    albedo.a
+                );
+            }
+        """
+    }
+}

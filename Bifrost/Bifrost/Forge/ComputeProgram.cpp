@@ -1,4 +1,5 @@
 #include "ComputeProgram.h"
+#include "Detail/SceneShaderResources.h"
 #include "Detail/ColorFormats.h"
 #include "Detail/TextureState.h"
 #include "RenderContext.h"
@@ -44,7 +45,8 @@ namespace bifrost::forge
         state->ValidateDispatch(1,1,1);
         _state->EnsureComputeLayouts();
         state->shader = &_state->device->CreateShader(shader);
-        ComputePipelineProperties p{}; p.layout = _state->computeLayout; p.stage = {state->shader,ShaderStageFlags::Compute};
+        state->usesSceneResources = detail::UsesSceneResources(shader);
+        ComputePipelineProperties p{}; p.layout = state->usesSceneResources ? _state->sceneComputeLayout : _state->computeLayout; p.stage = {state->shader,ShaderStageFlags::Compute};
         state->pipeline = &_state->device->CreateComputePipeline(p);
         state->fallback = GetWhiteTexture();
         ComputeProgram result; result._state = std::move(state); return result;

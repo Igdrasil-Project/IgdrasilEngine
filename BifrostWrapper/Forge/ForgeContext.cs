@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
 /// <summary>Managed owner of a native Forge context. Open a window before creating resources.</summary>
-public sealed class ForgeContext : ForgeObject
+public sealed partial class ForgeContext : ForgeObject
 {
     private uint _lastMaterialId;
     private readonly Dictionary<uint,WeakReference<ForgeMaterial>> _materialsById = [];

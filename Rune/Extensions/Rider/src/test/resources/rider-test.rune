@@ -1,0 +1,25 @@
+Shader "RiderTest"
+{
+    Properties
+    {
+        Float Gain = 1
+    }
+    Pass "Apply"
+    {
+        Draw Fullscreen
+        DepthTest Off
+        DepthWrite Off
+        DepthCompare Less
+        Fragment = """
+            float twice(float value){return value*2;}
+            float4 main(float2 uv : TEXCOORD0) : SV_Target
+            {
+                float local = twice(uv.x);
+                { float local = 2; local++; }
+                float unused = 1;
+                float4 projected = mul(RuneProjection,float4(uv,0,1));
+                return projected * Gain + local + MissingIdentifier;
+            }
+        """
+    }
+}

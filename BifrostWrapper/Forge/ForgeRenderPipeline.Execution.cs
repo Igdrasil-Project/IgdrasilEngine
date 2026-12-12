@@ -16,7 +16,7 @@ public sealed partial class ForgeRenderPipeline
     internal void EnterExecution() { Check(); if (_executing) throw new InvalidOperationException("Pipeline is already executing."); _executing = true; }
     internal void LeaveExecution() => _executing = false;
     internal void ExecutePass(ForgeFrame frame, ShaderPassDefinition pass, Action<ForgePassContext>? drawScene,
-        ForgeTexture? texture, ForgeView? view, bool managePass = true, ForgeRenderTarget? windowTarget = null)
+        ForgeTexture? texture, ForgeView? view, bool managePass = true, ForgeRenderTarget? windowTarget = null, string? profileName = null)
     {
         frame.SetObjectId(0);
         var execution = pass.Execution ?? new ShaderPassExecution();
@@ -32,6 +32,7 @@ public sealed partial class ForgeRenderPipeline
                 execution.InputColor is null ? texture ?? _white! : _colors[(execution.InputColor,execution.InputColorIndex)],
                 execution.InputDepth is null ? null : _depths[execution.InputDepth],
                 execution.InputIds is null ? null : _colors[(execution.InputIds,execution.InputIdsIndex)]);
+            frame.LabelGpuPass(profileName ?? pass.Name!);
             return;
         }
         var material = _materials[pass.Name!];
@@ -39,8 +40,10 @@ public sealed partial class ForgeRenderPipeline
         if (execution.InputDepth is not null) material.SetDepthTexture(_depths[execution.InputDepth]);
         if (execution.InputIds is not null) material.SetIdTexture(_colors[(execution.InputIds,execution.InputIdsIndex)]);
         if (managePass) frame.BeginPass(ResolveTarget(execution.Target,windowTarget),execution.ToPassOptions());
+        frame.BeginGpuSection(profileName ?? pass.Name!);
         if (execution.Draw == ShaderPassDrawMode.Fullscreen) frame.Draw(_fullscreen!,material);
         else drawScene!(new ForgePassContext(pass.Name!,frame,material));
+        frame.EndGpuSection();
         if (managePass) frame.EndPass();
     }
 }

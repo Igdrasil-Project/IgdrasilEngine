@@ -1,6 +1,8 @@
 #pragma once
 #include "Frame.h"
 #include "Detail/InputEvent.h"
+#include "GpuFrameProfile.h"
+#include "../Core/Queries/TimestampSupport.h"
 namespace bifrost::forge
 {
     class RenderContext;
@@ -20,6 +22,10 @@ namespace bifrost::forge
         /// Hides and releases cursor bounds during camera look; restores its position on release.
         bool IsCursorCaptured() const;
         Frame BeginFrame();
+        TimestampSupport GpuTimestampSupport() const;
+        void SetGpuProfiling(bool enabled);
+        const GpuFrameProfile* PeekGpuProfile(uint64_t& droppedProfiles, bool collect = true);
+        void ConsumeGpuProfile(uint64_t serial);
         void SetSize(uint32_t width, uint32_t height);
         void SetMinimized(bool minimized);
         void SetCursorCaptured(bool captured);

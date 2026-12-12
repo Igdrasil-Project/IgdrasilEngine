@@ -9,10 +9,12 @@ namespace IgdrasilEngine.Engine.Rendering.Components;
 [Serializable, LimitCount]
 public sealed class SceneCamera : Component
 {
-    /// <summary>Ordered non-owning scene effects, independent of MeshRenderer materials. Each pipeline ends in a fullscreen Window pass.</summary>
-    [NonSerialized] public readonly List<ForgeRenderPipeline> PostProcessing = [];
-    /// <summary>Scene target scale when post-processing is active. The final effect presents at the actual output resolution.</summary>
+    /// <summary>Ordered non-owning scene effects. Scene is original geometry, Previous is accumulated color, Output is the effect destination. Legacy terminal Window passes are redirected.</summary>
+    [NonSerialized] public readonly ScenePostEffectCollection PostProcessing = new();
+    /// <summary>Scene/effect target scale when post-processing is active. Final presentation uses the actual output resolution.</summary>
     [SerializableField] public float RenderScale = 1;
+    /// <summary>Linear format of renderer-owned scene/effect ping-pong targets: Rgba8, Rgba16Float or Rgba32Float. External imports must declare the same format.</summary>
+    [SerializableField] public ForgeRenderTargetColorFormat SceneColorFormat = ForgeRenderTargetColorFormat.Rgba8;
     /// <summary>Whether the camera can be selected.</summary>
     [SerializableField] public bool IsActive = true;
     /// <summary>Highest priority wins; equal priorities retain traversal order.</summary>

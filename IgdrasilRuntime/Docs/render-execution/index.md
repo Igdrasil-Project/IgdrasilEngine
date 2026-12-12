@@ -50,7 +50,7 @@ and dispose them with other graphics resources before closing the context.
 The host disposes its SceneRenderer and its owned images on shutdown.
 
 Renderer-owned targets are local to the selected camera rendering invocation:
-Scene is RGBA8 + Depth32FloatStencil8, single-sample, scaled from acquired
+Scene defaults to RGBA8 + Depth32FloatStencil8 (SceneColorFormat can select linear HDR), single-sample, scaled from acquired
 frame dimensions. Two distinct intermediate targets have the same dimensions
 and layout. They are reused between frames and transactionally replaced on
 effective size/scale/context changes. Only the active camera's allocation is
@@ -59,16 +59,21 @@ cached; switching cameras does not retain a separate permanent image set.
 An effect declares External On targets named Scene and/or Previous.
 Scene always references completed original geometry color/depth.
 Previous references the preceding effect output (Scene for the first effect).
-Declare matching RGBA8/Depth32FloatStencil8, Size Viewport, Scale 1 for these
-imports. Scene depth is preserved even when previous color has been processed.
+Declare matching color formats, Size Viewport and Scale 1 for these imports.
+Scene declares Depth32FloatStencil8 when depth is sampled; Previous should use
+DepthFormat None. Scene depth is preserved when previous color has been processed.
 Additional local targets, color attachment inputs and compute intermediate
 passes remain available through existing Rune declarations.
 
-Each registered effect must contain no Scene/Object-scoped work and must end
-with a fullscreen Window pass. Intermediate effects redirect Window to alternating
-targets; the last effect targets the actual window or explicit Draw output.
+Each registered effect must contain no Draw Scene/Object-scoped work and must end
+with a fullscreen External On Output pass (legacy terminal Window is redirected).
+All effects write alternating composition targets. One final built-in fullscreen
+pass presents the accumulated result to the window or explicit Draw output.
 There is never simultaneous sampling/writing of that image. Effects use
 registration order; internal After/Order still apply within each effect.
+
+ScenePostEffect adds Enabled, explicit custom Targets and TextureInputs property
+routes. See the [complete composition contract and two-effect example](../../../BifrostWrapper/Docs/forge/post-processing/).
 
 Geometry compatible with automatic camera effects consists of direct materials
 and geometry-only pipelines targeting Window. Combined geometry/post-processing
@@ -97,13 +102,28 @@ PassExecuted is recording instrumentation, not a GPU timestamp. GetSceneColorTex
 and GetSceneDepthTexture return independently retained caller-disposable views
 of original scene resources; SceneSize reports their actual dimensions.
 
-## GPU profiling: deferred
+## Scene lighting
 
-Core currently exposes no QueryPool resource, ResetQueryPool, WriteTimestamp
-or asynchronous query-result API. Per-pass GPU timings would require these
-native/backend additions, timestampValidBits/timestampPeriod handling, per-slot
-query ownership and delayed availability reads after fence completion. No
-CPU stopwatch is presented as GPU time. This secondary stage is deferred.
+Scene lighting is captured in the same owner-thread traversal as cameras and
+geometry. Shared per-slot storage buffers and a separate scene descriptor set
+leave the existing 400-byte FrameUniforms and set 0 bindings unchanged. See
+[ECS lighting and Workbench](../scene-lighting/) and the
+[shader-facing contract](../../../BifrostWrapper/Docs/forge/scene-lighting/).
+
+## GPU profiling
+
+ForgeWindow.GpuProfilingEnabled opts into native Vulkan timestamp queries for
+the entire GPU frame and every logical graphics/compute pass. Core now exposes
+TimestampQueryPool, reset/write commands, queue capabilities and nonblocking
+slot completion status. Pools are owned per frame slot; results are read only
+after that submission's fence completes, with availability and without WAIT.
+
+TryGetGpuProfile consumes the latest completed immutable snapshot. It may lag
+rendering; FrameSerial identifies its acquisition and DroppedProfiles reports
+coalesced snapshots. Compatible geometry stays batched and retains individual
+logical pass labels; no extra barriers are inserted between its draws. Pass
+intervals may overlap and need not sum to frame time. CPU recording, acquisition
+and presentation latency are excluded. See the [API guide](../../../BifrostWrapper/Docs/forge/gpu-profiling/).
 
 Actual commands, acceptance statuses, remaining blockers and file inventory:
 [validation report](./validation/).

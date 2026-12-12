@@ -75,12 +75,17 @@ internal static class ForgeScenePostProcessScenario
             var firstDefinition = workbenchPath is null ? Effect("HalfRed","if (any(RuneColorSize() != RuneDepthSize()) || any(abs(RuneColorTexelSize()*float2(RuneColorSize())-1)>0.00001) || any(RuneTextureSize(RuneColor)!=RuneColorSize())) return float4(1,0,1,1); c.r *= 0.5; c.b = RuneSampleDepth(uv) < 1 ? 0.25 : 0;")
                 : RuneShaderDefinition.Parse(File.ReadAllText(Path.Combine(workbenchPath,"Shaders","ssr-effect.rune")));
             using var first = context.CreateRenderPipeline(firstDefinition,compiler);
-            using var second = context.CreateRenderPipeline(Effect("HalfGreen","c.g *= 0.5; c.b *= 2;"),compiler);
+            var secondDefinition = workbenchPath is null ? Effect("HalfGreen","c.g *= 0.5; c.b *= 2;")
+                : RuneShaderDefinition.Parse(File.ReadAllText(Path.Combine(workbenchPath,"Shaders","sscs-effect.rune")));
+            using var second = context.CreateRenderPipeline(secondDefinition,compiler);
             using var white = context.CreateTexture(1,1,[255,255,255,255],false); material.SetTexture(white);
             var scene = new Scene();
             var cameraEntity = new Entity(); cameraEntity.AddComponent(new FTransform3D());
             var camera = new SceneCamera { BackgroundColor = new(0,0,0,1) };
-            camera.PostProcessing.Add(first); camera.PostProcessing.Add(second);
+            var firstEffect = new ScenePostEffect(first);
+            if (first.Parameters.Has("OriginalSceneColor")) firstEffect.TextureInputs.Add("OriginalSceneColor",new("Scene"));
+            var secondEffect = new ScenePostEffect(second);
+            camera.PostProcessing.Add(firstEffect); camera.PostProcessing.Add(secondEffect);
             cameraEntity.AddComponent(camera); scene.Entities.Add(cameraEntity);
             var a = new Entity(); a.AddComponent(new FTransform3D { Position = new(-.3f,0,-2) });
             a.AddComponent(new MeshRenderer { Mesh = triangle, Material = material, MeshIndex = 0 });
@@ -108,7 +113,7 @@ internal static class ForgeScenePostProcessScenario
                     frame.Present();
                 }
                 renderer.PassExecuted -= Count;
-                if (firstDefinition.Passes.Any(pass => counts.GetValueOrDefault("Effect0000/"+pass.Name) != 1) || counts.GetValueOrDefault("Effect0001/Apply") != 1)
+                if (firstDefinition.Passes.Any(pass => counts.GetValueOrDefault("Effect0000/"+pass.Name) != 1) || secondDefinition.Passes.Any(pass => counts.GetValueOrDefault("Effect0001/"+pass.Name) != 1))
                     throw new InvalidOperationException("Each camera effect must execute exactly once, independent of object count.");
                 var pixels = output.ReadColorRgba8();
                 if (previousSize == size && previousPixels is not null && !pixels.SequenceEqual(previousPixels))
@@ -126,6 +131,27 @@ internal static class ForgeScenePostProcessScenario
                     throw new InvalidOperationException("Camera rendering scale did not resize the scene resources.");
                 scene.Entities.Remove(a); scene.Entities.Remove(b);
                 scene.Entities.Add(iteration % 2 == 0 ? b : a); scene.Entities.Add(iteration % 2 == 0 ? a : b); iteration++;
+            }
+            if (workbenchPath is not null)
+            {
+                foreach (var mode in new[] { "both", "no-SSR", "no-SSCS", "reverse" })
+                {
+                    firstEffect.Enabled = mode != "no-SSR"; secondEffect.Enabled = mode != "no-SSCS";
+                    camera.PostProcessing.Clear();
+                    foreach (var effect in mode == "reverse" ? new[] { secondEffect,firstEffect } : new[] { firstEffect,secondEffect }) camera.PostProcessing.Add(effect);
+                    using var output = context.CreateRenderTarget(new(64,48));
+                    using (var frame = window.BeginFrame() ?? throw new InvalidOperationException("No Workbench chain frame."))
+                    { renderer.Draw(scene,frame,output); frame.Present(); }
+                    var expected = camera.PostProcessing.Where(effect => effect.Enabled).ToArray();
+                    var executed = renderer.CompositionDiagnostics.Where(step => step.Enabled && step.Instance != "Presentation").ToArray();
+                    if (executed.Length != expected.Sum(effect => effect.Pipeline.Plan.Passes.Count)) throw new InvalidOperationException("Disabling one Workbench effect changed another effect's execution.");
+                    if (expected.Length == 2 && !executed.Last().Inputs.Any(input => input.Contains("SceneRenderer/Ping0",StringComparison.Ordinal)))
+                        throw new InvalidOperationException("The second Workbench effect did not read the accumulated first effect.");
+                    var pixels = output.ReadColorRgba8();
+                    if (!Enumerable.Range(0,pixels.Length/4).Any(pixel => pixels[pixel*4]>0 || pixels[pixel*4+1]>0 || pixels[pixel*4+2]>0)) throw new InvalidOperationException("Workbench chain lost scene color.");
+                    Console.WriteLine($"WORKBENCH {mode}: {string.Join(" -> ",expected.Select(effect => ReferenceEquals(effect,firstEffect) ? "SSR" : "SSCS"))}");
+                }
+                firstEffect.Enabled = secondEffect.Enabled = true;
             }
             // Replace images while earlier frames may still be in flight. No readback/WaitIdle between these frames.
             for (var index = 0; index < 6; index++)

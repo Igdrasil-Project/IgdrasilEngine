@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <stdexcept>
+static_assert(sizeof(BFForgeGpuProfile) == 32 && sizeof(BFForgeGpuPass) == 32,"GPU profiling ABI layout mismatch");
 static_assert(sizeof(BFForgeStencilFace) == 28 && sizeof(BFForgeDepthStencil) == 88 && sizeof(BFForgePassOptions) == 32, "Forge ABI layout mismatch");
 namespace
 {
@@ -189,6 +190,57 @@ extern "C"
     int32_t bfForgeMinimizeWindow(uint64_t window, int32_t minimized) { return Guard([&] { Get<forge::RenderWindow>(window)->SetMinimized(minimized != 0); }); }
     int32_t bfForgeDrainWindowInput(uint64_t window, void* events, uint32_t capacity, uint32_t* count)
     { if (count) *count = 0; return Guard([&] { Require(count != nullptr, "Missing input event count."); Require(!capacity || events != nullptr, "Missing input event buffer."); *count = Get<forge::RenderWindow>(window)->DrainInput(static_cast<forge::detail::InputEvent*>(events), capacity); }); }
+    int32_t bfForgeSetSceneLighting(uint64_t frame, const void* lights, uint32_t count, const float* ambient)
+    {
+        return Guard([&] {
+            Require(ambient && (count == 0 || lights) && count <= 65536,"Invalid scene light input/count.");
+            std::vector<forge::LightData> values(count);
+            if (count) std::memcpy(values.data(),lights,size_t(count)*sizeof(forge::LightData));
+            std::array<float,4> environment; std::memcpy(environment.data(),ambient,sizeof(environment));
+            Get<forge::Frame>(frame)->SetLighting(std::move(values),environment);
+        });
+    }
+    int32_t bfForgeGpuProfilingSupport(uint64_t window, double* period, uint32_t* bits)
+    { return Guard([&] { Require(period && bits,"Missing timestamp capability output."); auto support = Get<forge::RenderWindow>(window)->GpuTimestampSupport(); *period=support.periodNanoseconds; *bits=support.validBits; }); }
+    int32_t bfForgeSetGpuProfiling(uint64_t window, int32_t enabled)
+    { return Guard([&] { Require(enabled == 0 || enabled == 1,"Invalid profiling toggle."); Get<forge::RenderWindow>(window)->SetGpuProfiling(enabled != 0); }); }
+    int32_t bfForgeBeginGpuSection(uint64_t frame, const char* name)
+    { return Guard([&] { Require(name != nullptr,"Missing GPU pass label."); Get<forge::Frame>(frame)->BeginGpuSection(name); }); }
+    int32_t bfForgeEndGpuSection(uint64_t frame)
+    { return Guard([&] { Get<forge::Frame>(frame)->EndGpuSection(); }); }
+    int32_t bfForgeLabelGpuPass(uint64_t frame, const char* name)
+    { return Guard([&] { Require(name != nullptr,"Missing GPU pass label."); Get<forge::Frame>(frame)->LabelGpuPass(name); }); }
+    int32_t bfForgePeekGpuProfile(uint64_t window, BFForgeGpuProfile* header, int32_t* ready)
+    {
+        return Guard([&] {
+            Require(header && ready,"Missing GPU profile output."); *header = {}; *ready = 0;
+            uint64_t dropped = 0; const auto* profile = Get<forge::RenderWindow>(window)->PeekGpuProfile(dropped);
+            if (!profile) return;
+            uint32_t bytes = 0; for (const auto& pass : profile->passes) bytes += uint32_t(pass.name.size());
+            *header = {profile->serial,profile->milliseconds,dropped,uint32_t(profile->passes.size()),bytes}; *ready = 1;
+        });
+    }
+    int32_t bfForgeReadGpuProfile(uint64_t window, uint64_t serial, BFForgeGpuPass* passes, uint32_t capacity, uint8_t* labels, uint32_t labelCapacity)
+    {
+        return Guard([&] {
+            auto source = Get<forge::RenderWindow>(window);
+            // Deliberately do not poll again between Peek and Read: no pending capture may evict the peeked snapshot.
+            uint64_t unused = 0;
+            const auto* profile = source->PeekGpuProfile(unused,false);
+            Require(profile && profile->serial == serial,"GPU profile is no longer available.");
+            uint32_t bytes = 0; for (const auto& pass : profile->passes) bytes += uint32_t(pass.name.size());
+            Require(capacity >= profile->passes.size() && labelCapacity >= bytes && passes && (bytes == 0 || labels),"GPU profile output buffer too small.");
+            uint32_t index = 0, offset = 0;
+            for (const auto& pass : profile->passes)
+            {
+                const auto length = uint32_t(pass.name.size());
+                passes[index] = {pass.milliseconds,index,pass.kind,pass.width,pass.height,offset,length};
+                if (length) std::memcpy(labels+offset,pass.name.data(),length);
+                offset += length; ++index;
+            }
+            source->ConsumeGpuProfile(serial);
+        });
+    }
     int32_t bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height)
     {
         return Guard([&] { Require(width && height,"Missing frame dimensions."); auto size = Get<forge::Frame>(frame)->Size(); *width=size[0]; *height=size[1]; });

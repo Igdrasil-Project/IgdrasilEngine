@@ -28,7 +28,7 @@ namespace bifrost::forge::detail
             throw std::invalid_argument("Material ColorAttachments/Samples requirements do not match the render target.");
         const auto key = std::make_tuple(formats, depthFormat,samples);
         auto found = pipelines.find(key); if (found != pipelines.end()) return *found->second;
-        GraphicsPipelineProperties p{}; p.layout = owner->layout;
+        GraphicsPipelineProperties p{}; p.layout = usesSceneResources ? owner->sceneLayout : owner->layout;
         p.stages = {{vertex, ShaderStageFlags::Vertex}, {fragment, ShaderStageFlags::Fragment}};
         p.state.colorFormats = formats; p.state.samples = samples;
         p.state.depthFormat = depthFormat;

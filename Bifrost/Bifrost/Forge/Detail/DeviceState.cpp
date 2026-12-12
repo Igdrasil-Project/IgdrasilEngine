@@ -21,9 +21,16 @@ namespace bifrost::forge::detail
         catch (...) { device->DestroyResource(buffer); throw; }
         defaultParameters = &buffer;
     }
+    void DeviceState::EnsureSceneLayout()
+    {
+        if (sceneBindings) return;
+        DescriptorSetLayoutProperties p{}; const auto stages = ShaderStageFlags::Vertex | ShaderStageFlags::Fragment | ShaderStageFlags::Compute;
+        p.bindings = {{0,DescriptorType::StorageBuffer,1,stages},{1,DescriptorType::UniformBuffer,1,stages}};
+        sceneBindings = &device->CreateDescriptorSetLayout(p);
+    }
     void DeviceState::EnsureLayouts()
     {
-        RequireDevice(); EnsureParameterDefaults();
+        RequireDevice(); EnsureParameterDefaults(); EnsureSceneLayout();
         if (!bindings)
         {
             DescriptorSetLayoutProperties p{};
@@ -38,10 +45,11 @@ namespace bifrost::forge::detail
             bindings = &device->CreateDescriptorSetLayout(p);
         }
         if (!layout) { PipelineLayoutProperties p{}; p.setLayouts = {bindings}; layout = &device->CreatePipelineLayout(p); }
+        if (!sceneLayout) { PipelineLayoutProperties p{}; p.setLayouts = {bindings,sceneBindings}; sceneLayout = &device->CreatePipelineLayout(p); }
     }
     void DeviceState::EnsureComputeLayouts()
     {
-        RequireDevice(); EnsureParameterDefaults();
+        RequireDevice(); EnsureParameterDefaults(); EnsureSceneLayout();
         if (!computeBindings)
         {
             DescriptorSetLayoutProperties p{};
@@ -55,6 +63,7 @@ namespace bifrost::forge::detail
             computeBindings = &device->CreateDescriptorSetLayout(p);
         }
         if (!computeLayout) { PipelineLayoutProperties p{}; p.setLayouts = {computeBindings}; computeLayout = &device->CreatePipelineLayout(p); }
+        if (!sceneComputeLayout) { PipelineLayoutProperties p{}; p.setLayouts = {computeBindings,sceneBindings}; sceneComputeLayout = &device->CreatePipelineLayout(p); }
     }
     Buffer& DeviceState::AcquireMeshBuffer(size_t bytes)
     {

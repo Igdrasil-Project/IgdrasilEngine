@@ -23,6 +23,7 @@ namespace bifrost
     class Pipeline;
     class PipelineLayout;
     class DescriptorSet;
+    class TimestampQueryPool;
 
     /// A pool-owned command buffer. Callers must synchronize GPU use before reset/re-recording.
     class CommandBuffer
@@ -46,6 +47,8 @@ namespace bifrost
     protected:
         explicit CommandBuffer(CommandPool& pool, CommandBufferLevel level) : _pool(pool), _level(level) {}
         virtual void BeginInternal(const CommandBufferBeginInfo& info) = 0;
+        virtual void ResetTimestampsInternal(TimestampQueryPool&, uint32_t, uint32_t);
+        virtual void WriteTimestampInternal(TimestampQueryPool&, uint32_t, bool);
         virtual void EndInternal() = 0;
         virtual void ResetInternal(bool releaseResources) = 0;
         virtual void ExecuteInternal(const std::vector<CommandBuffer*>& buffers) = 0;
@@ -81,6 +84,10 @@ namespace bifrost
         /// Start recording an initial buffer. Secondary buffers record outside render passes.
         void Begin(const CommandBufferBeginInfo& info = {});
         void End();
+        /// Record GPU reset outside rendering. Pool must have no outstanding use of this range.
+        void ResetTimestamps(TimestampQueryPool& pool, uint32_t first, uint32_t count);
+        /// Records a top-of-pipe start or bottom-of-pipe end marker, including inside dynamic rendering.
+        void WriteTimestamp(TimestampQueryPool& pool, uint32_t index, bool end);
         /// Requires a pool created with resetCommandBuffer=true and no pending GPU use.
         void Reset(bool releaseResources = false);
         /// Record execution of executable secondary buffers from the same device/family.

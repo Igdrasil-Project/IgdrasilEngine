@@ -1,5 +1,7 @@
 #pragma once
 #include <stdint.h>
+#include "ForgeGpuProfileData.h"
+#include "ForgeGpuPassData.h"
 #ifdef _WIN32
 #ifdef BIFROST_FORGE_EXPORTS
 #define BF_FORGE_API __declspec(dllexport)
@@ -17,6 +19,14 @@ extern "C" {
 // ABI v1: opaque uint64 handles, NUL-terminated UTF-8 strings, fixed-width integers, float arrays.
 // Status 0 = success. No C++ exception crosses this interface. Inputs are copied.
 BF_FORGE_API uint32_t BF_FORGE_CALL bfForgeAbiVersion(void);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetSceneLighting(uint64_t frame, const void* lights, uint32_t count, const float* ambient);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGpuProfilingSupport(uint64_t window, double* periodNanoseconds, uint32_t* validBits);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetGpuProfiling(uint64_t window, int32_t enabled);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgePeekGpuProfile(uint64_t window, BFForgeGpuProfile* profile, int32_t* ready);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadGpuProfile(uint64_t window, uint64_t serial, BFForgeGpuPass* passes, uint32_t capacity, uint8_t* labels, uint32_t labelCapacity);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginGpuSection(uint64_t frame, const char* name);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeEndGpuSection(uint64_t frame);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeLabelGpuPass(uint64_t frame, const char* name);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height);
 BF_FORGE_API const char* BF_FORGE_CALL bfForgeLastError(void);
 // Requires an opened window. UUID outputs are 16 raw Khronos bytes each. Flags:

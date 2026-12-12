@@ -99,8 +99,28 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     /// <returns>The parsed Rune shader definition.</returns>
     public static RuneShaderDefinition Parse(string text, string? sourcePath = null)
     {
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        try { return ParseWithSourceLocations(text,sourcePath); }
+        catch(RuneSyntaxException error) { throw new FormatException(error.Message,error); }
+    }
+
+    /// <summary>Uses the same strict parser, retaining location-bearing failures for editor recovery.</summary>
+    /// <param name="text">Rune document contents.</param>
+    /// <param name="sourcePath">File path or document URI.</param>
+    /// <returns>The same runtime shader definition model.</returns>
+    public static RuneShaderDefinition ParseWithSourceLocations(string text,string? sourcePath=null)
+    {
+        var source = new IgdrasilEngine.RuneTooling.Core.RuneSourceText(sourcePath ?? "untitled:rune",text);
+        var lexical = IgdrasilEngine.RuneTooling.Core.RuneLexer.Scan(source);
+        if (lexical.Diagnostics.FirstOrDefault() is { } problem) throw new RuneSyntaxException(problem.Message,problem.Range.Start.Line);
+        var lines = IgdrasilEngine.RuneTooling.Core.RuneLexer.MaskComments(source,lexical).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var index = 0;
+        try { return ParseLines(lines,sourcePath,ref index); }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException or IOException or UnauthorizedAccessException)
+        { throw new RuneSyntaxException(error.Message,Math.Max(0,index-1),error); }
+    }
+
+    private static RuneShaderDefinition ParseLines(string[] lines,string? sourcePath,ref int index)
+    {
         var header = ReadNextContentLine(lines, ref index);
         var shaderMatch = ShaderRegex().Match(header);
         if (!shaderMatch.Success)
@@ -111,9 +131,10 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         var bindings = new List<ShaderBindingDefinition>();
         var passes = new List<ShaderPassDefinition>();
         var targets = new List<ShaderRenderTargetDefinition>();
-        var baseDirectory = sourcePath == null
+        var diskPath = Uri.TryCreate(sourcePath,UriKind.Absolute,out var documentUri) ? (documentUri.IsFile ? documentUri.LocalPath : null) : sourcePath;
+        var baseDirectory = diskPath == null
             ? Environment.CurrentDirectory
-            : Path.GetDirectoryName(Path.GetFullPath(sourcePath)) ?? Environment.CurrentDirectory;
+            : Path.GetDirectoryName(Path.GetFullPath(diskPath)) ?? Environment.CurrentDirectory;
 
         while (TryReadNextContentLine(lines, ref index, out var line) && line != "}")
         {
@@ -132,11 +153,12 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             if (!line.StartsWith("Pass", StringComparison.Ordinal))
                 throw new FormatException($"Unexpected Rune shader section `{line}`.");
 
-            passes.Add(ParsePass(lines, ref index, line, baseDirectory));
+            passes.Add(ParsePass(lines, ref index, line, baseDirectory,sourcePath));
         }
 
         if (passes.Count == 0)
             throw new FormatException("Rune shader definition must contain at least one pass.");
+        if (TryReadNextContentLine(lines,ref index,out var trailing)) throw new FormatException($"Unexpected content after Shader: `{trailing}`.");
 
         return new RuneShaderDefinition(shaderMatch.Groups["name"].Value, properties, bindings, passes, targets);
     }
@@ -343,7 +365,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         }
     }
 
-    private static ShaderPassDefinition ParsePass(string[] lines, ref int index, string header, string baseDirectory)
+    private static ShaderPassDefinition ParsePass(string[] lines, ref int index, string header, string baseDirectory,string? document)
     {
         var passMatch = PassRegex().Match(header);
         if (!passMatch.Success)
@@ -369,12 +391,16 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             var value = stageMatch.Groups["value"].Value.Trim();
             if (value == "\"\"\"")
             {
+                var firstLine=index;
+                var removed=new List<int>();
+                for(var bodyLine=index;bodyLine<lines.Length && lines[bodyLine].Trim()!="\"\"\"";bodyLine++)
+                    removed.Add(lines[bodyLine].StartsWith("        ",StringComparison.Ordinal) ? 8 : lines[bodyLine].Length-lines[bodyLine].TrimStart().Length);
                 stages.Add(new ShaderStageDefinition(
                     stageType,
                     ShaderSourceLanguage.Rune,
                     "main",
                     null,
-                    ReadMultilineStage(lines, ref index)));
+                    ReadMultilineStage(lines, ref index)) { SourceMap = new(document ?? "untitled:rune",firstLine,removed.AsReadOnly()) });
                 continue;
             }
 
@@ -387,7 +413,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         if (!drawDeclared && stages.Count == 1 && stages[0].Type == ShaderType.ComputeShader && execution is not null)
             execution = execution with { Draw = ShaderPassDrawMode.Compute };
         if (execution?.Draw == ShaderPassDrawMode.Fullscreen && stages.All(stage => stage.Type != ShaderType.VertexShader))
-            stages.Insert(0,new ShaderStageDefinition(ShaderType.VertexShader,null,FullscreenVertex));
+            stages.Insert(0,new ShaderStageDefinition(ShaderType.VertexShader,null,FullscreenVertex) {IsGenerated=true});
         return new ShaderPassDefinition(passMatch.Groups["name"].Success ? passMatch.Groups["name"].Value : null, stages, renderState,execution);
     }
 
@@ -443,10 +469,6 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         while (index < lines.Length)
         {
             var raw = lines[index++];
-            var commentIndex = raw.IndexOf("//", StringComparison.Ordinal);
-            if (commentIndex >= 0)
-                raw = raw[..commentIndex];
-
             raw = raw.Trim();
             if (string.IsNullOrWhiteSpace(raw))
                 continue;

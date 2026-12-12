@@ -10,6 +10,8 @@ namespace bifrost::vulkan
         vk::raii::CommandBuffer _buffer = nullptr;
     protected:
         void BeginInternal(const CommandBufferBeginInfo& info) override;
+        void ResetTimestampsInternal(TimestampQueryPool& pool, uint32_t first, uint32_t count) override;
+        void WriteTimestampInternal(TimestampQueryPool& pool, uint32_t index, bool end) override;
         void EndInternal() override;
         void ResetInternal(bool releaseResources) override;
         void ExecuteInternal(const std::vector<CommandBuffer*>& buffers) override;

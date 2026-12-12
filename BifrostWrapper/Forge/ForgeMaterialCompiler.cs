@@ -78,10 +78,12 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
                 Path.GetFullPath(stage.SourcePath), File.ReadAllText(stage.SourcePath));
         if (stage.Language == ShaderSourceLanguage.Rune)
         {
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code);
+            var sourceMap = stage.SourceMap;
+            var isGenerated = stage.IsGenerated;
+            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code) { SourceMap = sourceMap, IsGenerated = isGenerated };
             var rune = new RuneShaderDefinition(definition.Name,definition.Properties,definition.Bindings,[new ShaderPassDefinition(pass.Name, [stage], pass.RenderState,pass.Execution)],definition.RenderTargets);
             stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null,
-                rune.ToEditable(definition.Name ?? "ForgeMaterial"));
+                rune.ToEditable(definition.Name ?? "ForgeMaterial")) { SourceMap = sourceMap, IsGenerated = isGenerated };
         }
         try
         {

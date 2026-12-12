@@ -7,7 +7,33 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 /// <summary>An acquired native frame. Use a using scope to cancel automatically if it is not presented.</summary>
 public sealed class ForgeFrame : ForgeObject
 {
-    internal ForgeFrame(ulong handle, ForgeContext context) : base(handle, context) { }
+    internal ForgeFrame(ulong handle, ForgeContext context, bool gpuProfilingEnabled = false) : base(handle, context)
+    { IsGpuProfilingEnabled = gpuProfilingEnabled; }
+    /// <summary>Whether this acquired frame records GPU timestamps.</summary>
+    public bool IsGpuProfilingEnabled { get; }
+    /// <summary>Maximum scene-light count; devices with a smaller storage-buffer limit reject oversized captures.</summary>
+    public const int MaximumSceneLights = 65536;
+    /// <summary>Copies one scene lighting snapshot for subsequent passes. Existing queued passes retain their previous capture.</summary>
+    /// <param name="lights">64-byte RuneLightData entries in the same rendering world coordinates as model matrices.</param>
+    /// <param name="ambientColor">Finite nonnegative linear RGB.</param>
+    /// <param name="ambientIntensity">Finite nonnegative ambient multiplier.</param>
+    /// <exception cref="ForgeException">An active pass, invalid light data or device storage limit prevents the update.</exception>
+    public unsafe void SetLighting(ReadOnlySpan<ForgeLightData> lights, FVector3 ambientColor, float ambientIntensity)
+    {
+        CheckUsable();
+        if (lights.Length > MaximumSceneLights) throw new ArgumentOutOfRangeException(nameof(lights));
+        var ambient = new FVector4(ambientColor.X,ambientColor.Y,ambientColor.Z,ambientIntensity);
+        fixed (ForgeLightData* data = lights)
+            ForgeNative.Check(ForgeNative.SetSceneLighting(Handle,data,(uint)lights.Length,in ambient));
+    }
+    internal void BeginGpuSection(string label)
+    { if (IsGpuProfilingEnabled) { CheckUsable(); ForgeNative.Check(ForgeNative.BeginGpuSection(Handle,label)); } }
+    internal void EndGpuSection()
+    { if (IsGpuProfilingEnabled) { CheckUsable(); ForgeNative.Check(ForgeNative.EndGpuSection(Handle)); } }
+    /// <summary>Names the active graphics pass or most recent dispatch in GPU results; no-op when profiling is disabled.</summary>
+    /// <param name="label">Nonempty UTF-8 pass label.</param>
+    public void LabelGpuPass(string label)
+    { CheckUsable(); ArgumentException.ThrowIfNullOrEmpty(label); if (IsGpuProfilingEnabled) ForgeNative.Check(ForgeNative.LabelGpuPass(Handle,label)); }
     /// <summary>Actual acquired swapchain image dimensions; never a requested logical window size.</summary>
     public (uint Width,uint Height) Size
     {
