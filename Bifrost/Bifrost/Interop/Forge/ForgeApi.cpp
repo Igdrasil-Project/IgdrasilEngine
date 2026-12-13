@@ -391,7 +391,13 @@ extern "C"
     { return Result(result,[&] { return Put(std::make_shared<forge::Texture>(Get<forge::RenderTarget>(target)->ColorTexture(index))); }); }
     int32_t bfForgeReadRenderTargetColorRgba8(uint64_t target, uint32_t index, uint8_t* destination, uint64_t length)
     { return Guard([&] { Require(length <= SIZE_MAX,"Readback is too large."); Get<forge::RenderTarget>(target)->ReadColorRgba8(destination,size_t(length),index); }); }
-    int32_t bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options)
+    int32_t bfForgeTextureWithSampler(uint64_t texture, uint32_t filter, uint32_t u, uint32_t v, uint64_t* result)
+    {
+        return Result(result,[&] { SamplerProperties options{}; options.minFilter = options.magFilter = options.mipmapFilter = static_cast<Filter>(filter);
+            options.addressU = static_cast<SamplerAddressMode>(u); options.addressV = static_cast<SamplerAddressMode>(v); options.addressW = SamplerAddressMode::ClampToEdge; options.maxLod = 0;
+            return Put(std::make_shared<forge::Texture>(Get<forge::Texture>(texture)->WithSampler(options))); });
+    }
+    int32_t bfForgeBeginPassAttachments(uint64_t frame, uint64_t target, const BFForgePassOptions* options, const BFForgeColorAttachment* colors, uint32_t count)
     {
         return Guard([&]
         {
@@ -399,10 +405,19 @@ extern "C"
             p.colorLoad = static_cast<AttachmentLoadOperation>(options->colorLoad); p.depthLoad = static_cast<AttachmentLoadOperation>(options->depthLoad); p.stencilLoad = static_cast<AttachmentLoadOperation>(options->stencilLoad);
             p.colorStore = static_cast<AttachmentStoreOperation>(options->colorStore); p.depthStore = static_cast<AttachmentStoreOperation>(options->depthStore); p.stencilStore = static_cast<AttachmentStoreOperation>(options->stencilStore);
             p.clearDepth = options->clearDepth; p.clearStencil = options->clearStencil;
+            Require(count <= 8 && (count == 0 || colors),"Invalid color attachment options.");
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                forge::ColorAttachmentOptions color{}; color.load = static_cast<AttachmentLoadOperation>(colors[i].load); color.store = static_cast<AttachmentStoreOperation>(colors[i].store);
+                for (uint32_t j = 0; j < 4; ++j) { color.clear[j] = colors[i].clear[j]; color.clearUint[j] = colors[i].clearUint[j]; }
+                p.colors.push_back(color);
+            }
             auto destination = target ? Get<forge::RenderTarget>(target) : nullptr;
             Get<forge::Frame>(frame)->BeginPass(destination.get(),p);
         });
     }
+    int32_t bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options)
+    { return bfForgeBeginPassAttachments(frame,target,options,nullptr,0); }
     int32_t bfForgeReadRenderTargetRgba8(uint64_t target, uint8_t* destination, uint64_t length)
     { return Guard([&] { Require(length <= SIZE_MAX,"Readback is too large."); Get<forge::RenderTarget>(target)->ReadColorRgba8(destination,size_t(length)); }); }
     int32_t bfForgeEndPass(uint64_t frame) { return Guard([&] { Get<forge::Frame>(frame)->EndPass(); }); }

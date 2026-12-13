@@ -15,9 +15,14 @@ New-Item -ItemType Directory -Force -Path "$testRoot/workspace","$testRoot/confi
 New-Item -ItemType Directory -Force -Path "$testRoot/config/options"|Out-Null
 [IO.File]::WriteAllText("$testRoot/config/options/ide.general.xml",'<application><component name="Registry"><entry key="ide.experimental.ui.onboarding" value="false" /></component></application>')
 [IO.File]::WriteAllText("$testRoot/config/options/AIOnboardingPromoWindowAdvisor.xml",'<application><component name="AIOnboardingPromoWindowAdvisor"><option name="shouldShowNextTime" value="NO" /><option name="wasShown" value="true" /></component></application>')
-[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $repoRoot 'artifacts/rune/rune-rider-0.4.0.zip'),"$testRoot/plugins",$true)
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $repoRoot 'artifacts/rune/rune-rider-0.8.2.zip'),"$testRoot/plugins",$true)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/test/resources/rider-test.rune') -Destination "$testRoot/workspace/rider-test.rune" -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot 'Rune/Tests/Assets/attachments.rune') -Destination "$testRoot/workspace/attachments.rune" -Force
 $classpath="$RiderHome/lib/*;$RiderHome/plugins/textmate-plugin/lib/modules/*;$testRoot/plugins/rune/lib/rune.jar"
+Copy-Item -LiteralPath (Join-Path $repoRoot 'Rune/Tests/Assets/preset.scroll') -Destination "$testRoot/workspace/preset-config.scroll" -Force
+$demoRoot=Join-Path $testRoot 'workspace/NestedScrollDemo'
+New-Item -ItemType Directory -Path $demoRoot | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'RenderWorkbench/ScrollDemo/Assets') -Destination $demoRoot -Recurse
 & "$RiderHome/jbr/bin/javac.exe" -encoding UTF-8 -classpath $classpath -d "$testRoot/test-classes" (Join-Path $PSScriptRoot 'src/test/java/org/igdrasil/rune/RuneIntegrationActivity.java')
 if($LASTEXITCODE -ne 0){throw 'Rider integration test plugin compilation failed.'}
 $stream=[IO.File]::Open("$testRoot/plugins/rune-tests/lib/rune-tests.jar",[IO.FileMode]::Create)
@@ -49,3 +54,5 @@ try {
  if(-not $process.WaitForExit(15000)){$process.Kill($true);$process.WaitForExit(5000)|Out-Null}
  if(-not $result.StartsWith('RIDER_ACTUAL_IDE_OK')){throw $result}
 }finally{$env:RIDER_VM_OPTIONS=$oldOptions}
+
+

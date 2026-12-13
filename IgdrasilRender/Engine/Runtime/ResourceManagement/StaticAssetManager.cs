@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using IgdrasilEngine.Engine.Graphics.Structures.Shaders;
 
 namespace IgdrasilEngine.Engine.Runtime.ResourceManagement;
@@ -46,6 +47,18 @@ public class StaticAssetManager : IAssetManager
             _requestCallbacks[path] = callbacks = [];
         callbacks.Add(() => TryGetValue(path, callback));
     }
+
+    public bool TryGetAsset<T>(string path, [NotNullWhen(true)] out T? value)
+    {
+        if (!_assetCache.TryGetValue(path, out var v) || v is not T asset)
+        {
+            value = default;
+            return false;
+        }
+        value = asset;
+        return true;
+    }
+
     /// <summary>
     /// Очищает кэш ассетов
     /// </summary>

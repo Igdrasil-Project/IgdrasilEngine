@@ -269,6 +269,180 @@ public class RuneEmbeddedSlangTests
         Assert.That(members.EnumerateArray().Any(item => item.GetProperty("label").GetString() == "x" && item.TryGetProperty("data", out _)), Is.True, members.ToString());
     }
 
+    [Test]
+    public async Task FullIntelliSenseUsesRealStructLightsTexturesLocalsIntrinsicsAndOverloads()
+    {
+        var text=Text.Replace("Float Gain = 1","Float Gain = 1\nTexture2D Albedo = \"\"")
+            .Replace("struct Inputs { float unusedField; };","struct SurfaceData { float3 normal; float roughness; };\n/// Evaluate a surface response.\nfloat evaluate(SurfaceData surface, float amount){return surface.roughness*amount;}\nint evaluate(int amount){return amount;}")
+            .Replace("float local = helper(uv.x);","SurfaceData surface; surface.normal = float3(0,0,1); surface.roughness = 0.5;\nRuneLightData light = RuneLights[0];\nfloat localValue = evaluate(surface, uv.x);\nfloat textureValue = Albedo.Sample(uv).x;\nfloat local = sin(localValue) + surface.normal.x + light.color.x;");
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text}}});
+        async Task<JsonElement> CompletionAfter(string marker)
+        {
+            var position=new RuneSourceText(Uri,text).Position(text.IndexOf(marker,StringComparison.Ordinal)+marker.Length);
+            return await Request("textDocument/completion",new {textDocument=new {uri=Uri},position});
+        }
+        async Task Expect(string marker,string name)
+        {
+            var items=await CompletionAfter(marker);
+            Assert.That(items.EnumerateArray().Any(item=>item.GetProperty("label").GetString()!.StartsWith(name,StringComparison.Ordinal) && item.TryGetProperty("data",out _)),Is.True,marker+": "+items);
+        }
+        await Expect("surface.","normal");
+        await Expect("light.","color");
+        await Expect("Albedo.","Sample");
+        await Expect("float local = ","localValue");
+        await Expect("float local = ","sin");
+        await Expect("float local = ","RuneLights");
+        await Expect("float local = ","RuneProjection");
+        await Expect("float local = ","SurfaceData");
+        var signature=await Request("textDocument/signatureHelp",new {textDocument=new {uri=Uri},position=new RuneSourceText(Uri,text).Position(text.IndexOf("evaluate(surface,",StringComparison.Ordinal)+"evaluate(".Length)});
+        Assert.That(signature.GetProperty("signatures").GetArrayLength(),Is.GreaterThanOrEqualTo(2),signature.ToString());
+        Assert.That(signature.ToString(),Does.Contain("amount"));
+        var hover=await Request("textDocument/hover",new {textDocument=new {uri=Uri},position=new RuneSourceText(Uri,text).Position(text.IndexOf("surface.normal",StringComparison.Ordinal)+2)});
+        Assert.That(hover.ToString(),Does.Contain("SurfaceData"));
+        var documentation=await Request("textDocument/hover",new {textDocument=new {uri=Uri},position=new RuneSourceText(Uri,text).Position(text.IndexOf("evaluate(surface,",StringComparison.Ordinal)+2)});
+        Assert.That(documentation.ToString(),Does.Contain("Evaluate a surface response"));
+    }
+
+    [Test]
+    public async Task SemanticTokensMapOnlyAuthoredStageRangesIncludingUtf16()
+    {
+        var tokens=await Request("textDocument/semanticTokens/full",new {textDocument=new {uri=Uri}});
+        var data=tokens.GetProperty("data").EnumerateArray().Select(item=>item.GetInt32()).ToArray();
+        Assert.That(data.Length,Is.GreaterThan(0));
+        var line=0; var column=0; var source=new RuneSourceText(Uri,Text);
+        var syntax=RuneSyntaxAnalyzer.Analyze(source);
+        var names=new List<string>();
+        for(var index=0;index<data.Length;index+=5)
+        {
+            line+=data[index]; column=data[index]==0?column+data[index+1]:data[index+1];
+            var start=source.Offset(new(line,column));
+            Assert.That(syntax.Lexical.Tokens.Any(item=>item.Kind==RuneTokenKind.EmbeddedSource && start>=item.Offset && start+data[index+2]<=item.Offset+item.Length),Is.True);
+            names.Add(Text.Substring(start,data[index+2]));
+        }
+        Assert.That(names,Does.Contain("helper"));
+        Assert.That(names,Does.Contain("local"));
+        Assert.That(names,Does.Not.Contain("_RunePropertyData"));
+    }
+
+    [TestCase("UnknownLiveValue")]
+    [TestCase("Inputs(1)")]
+    [TestCase(";")]
+    public async Task OfficialSlangDiagnosticsReportUnsavedErrorsWithoutSlangc(string expression)
+    {
+        var text=Text.Replace("float unused = 3;","float unused = "+expression+";");
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text}}});
+        while(true)
+        {
+            var message=(await _client.ReadAsync(_timeout.Token))!.Value;
+            if(!message.TryGetProperty("method",out var method) || method.GetString()!="textDocument/publishDiagnostics") continue;
+            var parameters=message.GetProperty("params");
+            if(!parameters.TryGetProperty("version",out var version) || version.GetInt32()!=2) continue;
+            var error=parameters.GetProperty("diagnostics").EnumerateArray().FirstOrDefault(item=>item.GetProperty("code").GetString()!.StartsWith("SLANGD",StringComparison.Ordinal) && item.GetProperty("severity").GetInt32()==1);
+            if(error.ValueKind==JsonValueKind.Undefined) continue;
+            Assert.That(ReadRange(error.GetProperty("range")).Start.Line,Is.EqualTo(new RuneSourceText(Uri,text).Position(text.IndexOf("float unused =",StringComparison.Ordinal)).Line));
+            break;
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task IncompleteMemberExpressionsStillUseCompilerCompletion(bool endOfFile)
+    {
+        var text=Text.Replace("float unused = 3;","Inputs surface;\nsurface.");
+        if(endOfFile) text=text[..(text.IndexOf("surface.",StringComparison.Ordinal)+"surface.".Length)];
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text}}});
+        var position=new RuneSourceText(Uri,text).Position(text.IndexOf("surface.",StringComparison.Ordinal)+"surface.".Length);
+        var completion=await Request("textDocument/completion",new {textDocument=new {uri=Uri},position});
+        Assert.That(completion.EnumerateArray().Any(item=>item.GetProperty("label").GetString()=="unusedField" && item.TryGetProperty("data",out _)),Is.True,"Missing expected official completion.");
+        Assert.That(completion.EnumerateArray().Any(item=>item.GetProperty("label").GetString()=="Shader"),Is.False);
+    }
+
+    [Test]
+    public async Task ImportedModulesProvideCompilerCompletionAndExternalDefinitions()
+    {
+        if(Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGC") is not null) Assert.Ignore("Module fixture requires a shared filesystem with the server.");
+        var directory=Path.Combine(Path.GetTempPath(),"rune-import-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var uri=new System.Uri(Path.Combine(directory,"import.rune")).AbsoluteUri;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory,"RuneImportedTest.slang"),"public float ImportedResponse(float value){return value*2;}");
+            var text=Text.Replace("struct Inputs { float unusedField; };","import RuneImportedTest;\nstruct Inputs { float unusedField; };").Replace("helper(uv.x)","ImportedResponse(uv.x)");
+            await Notify("textDocument/didOpen",new {textDocument=new {uri,languageId="rune",version=1,text}});
+            var position=new RuneSourceText(uri,text).Position(text.IndexOf("ImportedResponse(uv.x)",StringComparison.Ordinal));
+            var completion=await Request("textDocument/completion",new {textDocument=new {uri},position});
+            Assert.That(completion.EnumerateArray().Any(item=>item.GetProperty("label").GetString()!.StartsWith("ImportedResponse",StringComparison.Ordinal) && item.TryGetProperty("data",out _)),Is.True,"Missing expected official completion.");
+            var definition=await Request("textDocument/definition",new {textDocument=new {uri},position});
+            Assert.That(definition.GetArrayLength(),Is.EqualTo(1));
+            Assert.That(definition[0].GetProperty("uri").GetString()!.EndsWith("RuneImportedTest.slang",StringComparison.OrdinalIgnoreCase),Is.True);
+            var rename=await RawRequest("textDocument/rename",new {textDocument=new {uri},position,newName="ChangedImport"});
+            Assert.That(!rename.TryGetProperty("result",out var changes) || changes.ValueKind==JsonValueKind.Null,Is.True,"External declarations must not be rewritten from embedded Rune.");
+        }
+        finally
+        {
+            await Notify("textDocument/didClose",new {textDocument=new {uri}});
+            Directory.Delete(directory,true);
+        }
+    }
+
+    [Test]
+    public async Task ComputeBuiltinsAreScopedToTheirVirtualStage()
+    {
+        var text=File.ReadAllText(Path.Combine(_root,"Rune","Tests","Assets","compute.rune"));
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text}}});
+        var source=new RuneSourceText(Uri,text);
+        var compute=await Request("textDocument/completion",new {textDocument=new {uri=Uri},position=source.Position(text.IndexOf("RuneOutputSize()",StringComparison.Ordinal))});
+        Assert.That(compute.EnumerateArray().Any(item=>item.GetProperty("label").GetString()!.StartsWith("RuneStore",StringComparison.Ordinal) && item.TryGetProperty("data",out _)),Is.True);
+        Assert.That(compute.EnumerateArray().Any(item=>item.GetProperty("label").GetString()=="RuneOutput" && item.TryGetProperty("data",out _)),Is.True);
+        var fragment=await Request("textDocument/completion",new {textDocument=new {uri=Uri},position=source.Position(text.IndexOf("return RuneSampleColor(uv)",StringComparison.Ordinal)+"return ".Length)});
+        Assert.That(fragment.EnumerateArray().Any(item=>item.GetProperty("label").GetString()=="RuneOutput"),Is.False);
+    }
+
+    [Test]
+    public async Task StaleCompletionResolveCannotApplyOldEdits()
+    {
+        var items=await Request("textDocument/completion",new {textDocument=new {uri=Uri},position=Position("helper(uv.x)")});
+        var item=items.EnumerateArray().First(entry=>entry.TryGetProperty("data",out _));
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text=Text+"\n// changed"}}});
+        var result=await RawRequest("completionItem/resolve",item);
+        Assert.That(result.GetProperty("error").GetProperty("message").GetString(),Does.Contain("older Rune document version"));
+    }
+
+    [Test]
+    public async Task UnchangedNativeErrorsSurviveUnrelatedEditsAndClearWhenFixed()
+    {
+        var invalid=Text.Replace("float unused = 3;","float unused = PersistentError;");
+        foreach(var (version,text,errorExpected) in new[]{(2,invalid,true),(3,invalid.Replace("// local helper:","// unrelated comment:"),true),(4,Text,false)})
+        {
+            await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version},contentChanges=new[]{new {text}}});
+            var emptyPublications=0;
+            while(true)
+            {
+                var message=(await _client.ReadAsync(_timeout.Token))!.Value;
+                if(!message.TryGetProperty("method",out var method)||method.GetString()!="textDocument/publishDiagnostics") continue;
+                var data=message.GetProperty("params");
+                if(!data.TryGetProperty("version",out var actual)||actual.GetInt32()!=version) continue;
+                var diagnostics=data.GetProperty("diagnostics").EnumerateArray().ToArray();
+                var found=diagnostics.Any(item=>item.GetProperty("code").GetString()!.StartsWith("SLANGD",StringComparison.Ordinal) && item.GetProperty("message").GetString()!.Contains("PersistentError",StringComparison.Ordinal));
+                Assert.That(diagnostics.Any(item=>item.GetProperty("code").GetString()=="RUNE3000"),Is.False,"Native service must remain available.");
+                if(errorExpected && !found) continue;
+                if(!errorExpected && diagnostics.Length==0 && ++emptyPublications<2) continue; // Fast and native publications.
+                Assert.That(found,Is.EqualTo(errorExpected));
+                break;
+            }
+        }
+    }
+    [Test]
+    public async Task ProjectionMappingRefreshesWhenOnlyRuneEnvelopeLinesChange()
+    {
+        await Request("textDocument/definition",new {textDocument=new {uri=Uri},position=Position("local + helper")});
+        var text=Text.Replace("Shader \"Embedded\"","Shader \"Embedde\"\n");
+        Assert.That(text.IndexOf("local = helper",StringComparison.Ordinal),Is.EqualTo(Text.IndexOf("local = helper",StringComparison.Ordinal)));
+        var source=new RuneSourceText(Uri,text);
+        await Notify("textDocument/didChange",new {textDocument=new {uri=Uri,version=2},contentChanges=new[]{new {text}}});
+        var definition=await Request("textDocument/definition",new {textDocument=new {uri=Uri},position=source.Position(text.IndexOf("local + helper",StringComparison.Ordinal))});
+        Assert.That(ReadRange(definition[0].GetProperty("range")).Start,Is.EqualTo(source.Position(text.IndexOf("local = helper",StringComparison.Ordinal))));
+    }
     private async Task<string> Rename(RunePosition position, string name)
     {
         var edit = await Request("textDocument/rename", new { textDocument = new { uri = Uri }, position, newName = name });

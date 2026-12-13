@@ -181,7 +181,8 @@ public sealed class RuneToolchain
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("IgdrasilRune/0.4.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("IgdrasilRune/0.8.0");
         return client;
     }
 }
+

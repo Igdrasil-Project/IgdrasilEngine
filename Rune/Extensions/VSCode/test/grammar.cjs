@@ -9,7 +9,7 @@ const onig = require('vscode-oniguruma');
   const registry = new Registry({
     onigLib: Promise.resolve({ createOnigScanner: p => new onig.OnigScanner(p), createOnigString: s => new onig.OnigString(s) }),
     loadGrammar: async scope => {
-      const file = path.join(__dirname, '../syntaxes', scope === 'source.rune' ? 'rune.tmLanguage.json' : 'slang.tmLanguage.json');
+      const file = path.join(__dirname, '../syntaxes', scope === 'source.rune' ? 'rune.tmLanguage.json' : scope === 'source.scroll' ? 'scroll.tmLanguage.json' : 'slang.tmLanguage.json');
       return parseRawGrammar(fs.readFileSync(file, 'utf8'), file);
     }
   });
@@ -25,6 +25,12 @@ const onig = require('vscode-oniguruma');
   assert(scopes('    return RuneSampleColor(uv); // Slang comment', 12).includes('support.function.rune'));
   scopes('    }', 4); scopes('  """', 3);
   assert(scopes('  DepthCompare Less', 3).includes('keyword.control.rune'));
+  assert(scopes('  InputTexture Normals "Scene" Normal Optional HasNormals Sampler Nearest ClampToEdge ClampToEdge', 25).includes('variable.other.resource.rune'));
+  assert(scopes('  InputTexture Normals "Scene" Normal', 32).includes('variable.other.attachment.rune'));
+  assert(scopes('  Optional HasNormals', 3).includes('keyword.control.rune'));
+  assert(scopes('  Sampler Nearest ClampToEdge ClampToEdge', 12).includes('constant.language.rune'));
+  assert(scopes('  ColorNames Color Normal', 4).includes('keyword.control.rune'));
+  assert(scopes('  [Range(0,1)]', 4).includes('entity.other.attribute-name.rune'));
   assert(scopes('  // DepthTest On', 5).includes('comment.line.double-slash.rune'));
   assert(scopes('  Texture2D Url = "https://example.test/texture"', 30).includes('string.quoted.double.rune'));
   const fixtures = path.resolve(__dirname, '../../../Tests/Assets');
@@ -40,5 +46,12 @@ const onig = require('vscode-oniguruma');
     }
   }
   assert(count >= 6);
+  const scroll = await registry.loadGrammar('source.scroll');
+  function scrollScopes(line, offset) { return scroll.tokenizeLine(line).tokens.find(token => offset >= token.startIndex && offset < token.endIndex)?.scopes || []; }
+  assert(scrollScopes('  Enabled: true', 12).includes('constant.language.boolean.yaml'));
+  assert(scrollScopes('version: 1', 9).includes('constant.numeric.yaml'));
+  assert(scrollScopes('shader: "Shaders/Test"', 12).includes('string.quoted.double.yaml'));
+  assert(scrollScopes('# Scroll preset', 3).includes('comment.line.number-sign.yaml'));
+  console.log('TEXTMATE_SCROLL_YAML_OK');
   console.log('TEXTMATE_RUNE_SLANG_BOUNDARIES_OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

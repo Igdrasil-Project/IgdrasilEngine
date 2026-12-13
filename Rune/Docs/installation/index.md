@@ -14,16 +14,25 @@ native library не нужны. С версии 0.4.0 slangc, slangd и clang-fo
 При первом запуске нужен интернет. [Автоподготовка и подсказки](../toolchain/).
 Для server можно опубликовать self-contained вариант, см. [сборку](../development/).
 
+Пакеты 0.8.0 включают актуальные контракты render attachments: `ColorNames`,
+`InputTexture`, `Optional`, `Sampler`, `ColorAttachment` и exact `UInt` clear.
+Обе IDE используют общие argument completion, hover, validation и target-scoped
+definition/references/rename. [Точный shader API](../../../BifrostWrapper/Docs/forge/attachments/).
+Версия 0.8.0 также добавляет [Property Attributes](../attributes/) и [full embedded Slang IntelliSense](../slang/), включая native diagnostics и semantic highlighting.
+Textual Enum 0.8.0 поддерживает automatic indices, explicit values и общий SetEnum API: [контракт и примеры](../attributes/).
+После установки пакета перезапусти Rune Language Server или IDE. Если задан
+собственный `serverPath`, обнови этот сервер тоже: он заменяет bundled server.
+
 ## VS Code
 
 Для операций внутри shader bodies используются автоматически подготовленные slangd и clang-format;
 настройки для обеих IDE описаны в [Slang guide](../slang/).
 
-Артефакт: [igdrasil-rune-0.4.0.vsix](../../../artifacts/rune/igdrasil-rune-0.4.0.vsix).
+Артефакт: [igdrasil-rune-0.8.2.vsix](../../../artifacts/rune/igdrasil-rune-0.8.2.vsix).
 Установи через Extensions → Install from VSIX либо:
 
 ~~~powershell
-code --install-extension artifacts/rune/igdrasil-rune-0.4.0.vsix
+code --install-extension artifacts/rune/igdrasil-rune-0.8.2.vsix
 ~~~
 
 Manifest: VS Code ^1.96.0; фактически проверен VS Code 1.150.0. Общий LSP client
@@ -58,7 +67,7 @@ shader bodies/regions.
 
 ## Rider
 
-Артефакт: [rune-rider-0.4.0.zip](../../../artifacts/rune/rune-rider-0.4.0.zip).
+Артефакт: [rune-rider-0.8.2.zip](../../../artifacts/rune/rune-rider-0.8.2.zip).
 Settings → Plugins → Install Plugin from Disk, выбери ZIP и перезапусти IDE.
 Нужен bundled TextMate plugin. Rune plugin регистрирует общую grammar bundle
 и запускает тот же LSP для `.rune`. Настройки: Languages & Frameworks → Rune.
@@ -72,7 +81,7 @@ config/system/plugins directories, не меняя пользовательск�
 
 ## TextMate fallback
 
-[rune-textmate-0.4.0.zip](../../../artifacts/rune/rune-textmate-0.4.0.zip) можно
+[rune-textmate-0.8.2.zip](../../../artifacts/rune/rune-textmate-0.8.2.zip) можно
 распаковать и импортировать через Settings → Editor → TextMate Bundles → Add.
 Выбирай каталог с package.json и syntaxes/. Это поддерживаемый механизм
 [Rider TextMate Bundles](https://www.jetbrains.com/help/rider/TextMate_Bundles.html).
@@ -83,3 +92,9 @@ Fallback даёт file association/highlighting, без diagnostics/completion/h
 а VS Code client —
 [Language Server Extension API](https://code.visualstudio.com/api/language-extensions/language-server-extension-guide).
 API дополнительно проверены по установленным SDK и реальными editor tests.
+
+
+## Scroll 0.8.0
+
+Пакеты 0.8.0 также распознают .scroll (language ID scroll), содержат общую YAML-подсветку и Rune-driven completion, hover, navigation и diagnostics. Отдельный YAML extension не нужен. [Формат и API](../scroll/).
+

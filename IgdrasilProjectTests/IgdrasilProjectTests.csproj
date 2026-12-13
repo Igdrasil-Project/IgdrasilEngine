@@ -93,6 +93,7 @@
 
     <ItemGroup>
       <Folder Include="TestData\Mlc\" />
+      <None Include="../RenderWorkbench/ScrollDemo/Assets/**/*" Link="Assets/Scroll/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 <ItemGroup><None Include="../Rune/Tests/Assets/*.rune" Link="Assets/Rune/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" /></ItemGroup></Project>

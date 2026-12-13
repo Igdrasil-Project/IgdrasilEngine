@@ -18,6 +18,37 @@ namespace IgdrasilProjectTests.Tests.Unit;
 public class ForgePropertiesTests
 {
     [Test]
+    public void CompilationAndBinaryBundlesPreserveAttributesWithoutChangingGpuLayout()
+    {
+        var source=ForgePropertiesScenario.Source.Replace("Float Gain = 0.5","[Range(0,1)] [Tooltip(\"Material gain\")]\nFloat Gain = 0.5")
+            .Replace("Int Mode = -7","[Enum(\"Negative\" = -7,\"Positive\" = 4)] Int Mode = -7");
+        var directory=Path.Combine(TestContext.CurrentContext.WorkDirectory,"attribute-compile-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path=Path.Combine(directory,"attributes.rune"); File.WriteAllText(path,source);
+            var backend=new RecordingSpirVCompiler();
+            var compiled=VulkanShaderAssetPrecompiler.Compile(path,new ShaderCompilerLibrary([backend]));
+            var original=RuneShaderDefinition.Parse(source);
+            Assert.That(compiled.Properties,Is.EqualTo(original.Properties));
+            var bundle=new AssetBundle(); var id=Guid.NewGuid(); bundle.Serialize(id,compiled);
+            var serializer=new AssetBundleBinarySerializer();
+            var restored=(SpirVShaderDefinition)serializer.Deserialize(serializer.Serialize(bundle))!.Deserialize(id);
+            Assert.That(restored.Properties,Is.EqualTo(original.Properties));
+            Assert.That(restored.Properties[0].Metadata.Tooltip,Is.EqualTo("Material gain"));
+            Assert.That(restored.Properties[0].Attributes[0].Arguments[1].Line,Is.EqualTo(original.Properties[0].Attributes[0].Arguments[1].Line));
+            Assert.That(new ForgeParameterLayout(restored.Properties).ByteSize,Is.EqualTo(new ForgeParameterLayout(RuneShaderDefinition.Parse(ForgePropertiesScenario.Source).Properties).ByteSize));
+            using var parameters=new ForgeParameters(restored.Properties);
+            parameters.SetEnum("Mode","Positive");
+            Assert.That(restored.Properties.Single(item=>item.Name=="Mode").Metadata.ResolveEnum("Positive"),Is.EqualTo(4));
+            Assert.Throws<ShaderPropertyValidationException>((Action)(()=>parameters.SetFloat("Gain",2)));
+            // Serializer can restore data without constructors; material creation still revalidates defaults.
+            typeof(ShaderPropertyDefinition).GetProperty(nameof(ShaderPropertyDefinition.DefaultValue))!.SetValue(restored.Properties[0],"2");
+            Assert.Throws<ShaderPropertyValidationException>((Action)(()=>new ForgeParameters(restored.Properties)));
+        }
+        finally {Directory.Delete(directory,true);}
+    }
+    [Test]
     public void BuilderAndBundlePreservePropertiesAndUseForgeLowering()
     {
         var directory = Path.Combine(TestContext.CurrentContext.WorkDirectory,"properties-"+Guid.NewGuid().ToString("N"));

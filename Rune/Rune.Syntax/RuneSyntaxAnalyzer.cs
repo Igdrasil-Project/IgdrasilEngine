@@ -29,7 +29,9 @@ public static class RuneSyntaxAnalyzer
             catch(RuneSyntaxException error)
             {
                 var line=Math.Clamp(error.Line,0,source.LineCount-1);
-                diagnostics.Add(new("RUNE1100",RuneDiagnosticSeverity.Error,error.Message,source.Document,source.LineRange(line)));
+                var column=Math.Clamp(error.Column,0,source.Line(line).Length);
+                var range=error.Length>0 ? new RuneRange(new(line,column),new(line,Math.Min(source.Line(line).Length,column+error.Length))) : source.LineRange(line);
+                diagnostics.Add(new("RUNE1100",RuneDiagnosticSeverity.Error,error.Message,source.Document,range));
                 // Retry the same parser with one invalid declaration masked. Preserve line numbering.
                 // Structural errors cannot safely be recovered by deleting declaration lines.
                 if(string.IsNullOrWhiteSpace(lines[line]) || lines[line].Trim() is "{" or "}" || error.Message.StartsWith("Expected",StringComparison.Ordinal) || error.Message.Contains("at least one pass",StringComparison.Ordinal)) break;

@@ -2,10 +2,14 @@
   "Keywords": [
     "Shader",
     "transpose",
+    "Optional",
+    "Sampler",
+    "UInt",
     "Properties",
     "Bindings",
     "RenderTarget",
     "Pass",
+    "ColorNames",
     "Size",
     "Scale",
     "ColorFormats",
@@ -13,6 +17,8 @@
     "Samples",
     "Storage",
     "External",
+    "InputTexture",
+    "ColorAttachment",
     "Scope",
     "After",
     "Target",
@@ -231,6 +237,14 @@
     ],
     "Size": [
       "Viewport"
+    ],
+    "Sampler": [
+      "Nearest",
+      "Linear",
+      "Repeat",
+      "MirroredRepeat",
+      "ClampToEdge",
+      "ClampToBorder"
     ]
   }
 }

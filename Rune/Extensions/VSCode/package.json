@@ -3,7 +3,7 @@
   "displayName": "Igdrasil Rune",
   "description": "Rune shader language, embedded Slang and shared language server.",
   "publisher": "igdrasil",
-  "version": "0.4.0",
+  "version": "0.8.2",
   "license": "UNLICENSED",
   "engines": {
     "vscode": "^1.96.0"
@@ -13,7 +13,8 @@
   ],
   "main": "./extension.cjs",
   "activationEvents": [
-    "onLanguage:rune"
+    "onLanguage:rune",
+    "onLanguage:scroll"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -23,7 +24,7 @@
   "scripts": {
     "prepare-shared": "node scripts/prepare.mjs",
     "test": "node test/grammar.cjs && node test/run.cjs",
-    "package": "npm run prepare-shared && vsce package --allow-missing-repository --out ../../../artifacts/rune/igdrasil-rune-0.4.0.vsix"
+    "package": "npm run prepare-shared && vsce package --allow-missing-repository --out ../../../artifacts/rune/igdrasil-rune-0.8.2.vsix"
   },
   "dependencies": {
     "vscode-languageclient": "9.0.1"
@@ -52,6 +53,16 @@
           "Rune Embedded Slang"
         ],
         "configuration": "./slang-language-configuration.json"
+      },
+      {
+        "id": "scroll",
+        "aliases": [
+          "Scroll"
+        ],
+        "extensions": [
+          ".scroll"
+        ],
+        "configuration": "./scroll-language-configuration.json"
       }
     ],
     "grammars": [
@@ -67,6 +78,11 @@
         "language": "rune-slang",
         "scopeName": "source.slang",
         "path": "./syntaxes/slang.tmLanguage.json"
+      },
+      {
+        "language": "scroll",
+        "scopeName": "source.scroll",
+        "path": "./syntaxes/scroll.tmLanguage.json"
       }
     ],
     "commands": [

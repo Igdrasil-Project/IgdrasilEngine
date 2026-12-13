@@ -6,9 +6,19 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public sealed class ForgeTexture : ForgeObject
 {
     internal bool IsReadOnlyDefault { get; }
+    /// <summary>Forge currently creates only single-mip sampled images, render-target views and external images.</summary>
+    public uint MipLevels { get { CheckUsable(); return 1; } }
     internal ForgeTexture(ulong handle, ForgeContext context, bool readOnlyDefault = false) : base(handle, context)
     { IsReadOnlyDefault = readOnlyDefault; }
 
+    /// <summary>Retains the same image with an independent sampler; no pixels are copied. The returned view owns its sampler and preserves source lifetime and feedback checks.</summary>
+    public ForgeTexture WithSampler(ForgeSamplerOptions options)
+    {
+        CheckUsable(); ArgumentNullException.ThrowIfNull(options);
+        if (!Enum.IsDefined(options.Filter) || !Enum.IsDefined(options.AddressU) || !Enum.IsDefined(options.AddressV)) throw new ArgumentOutOfRangeException(nameof(options));
+        ForgeNative.Check(ForgeNative.TextureWithSampler(Handle,(uint)options.Filter,(uint)options.AddressU,(uint)options.AddressV,out var handle));
+        return new ForgeTexture(handle,Context!);
+    }
     /// <summary>Color format of this sampled view; None denotes a depth view.</summary>
     public ForgeRenderTargetColorFormat ColorFormat
     { get { CheckUsable(); ForgeNative.Check(ForgeNative.TextureColorFormat(Handle,out var format)); return (ForgeRenderTargetColorFormat)format; } }

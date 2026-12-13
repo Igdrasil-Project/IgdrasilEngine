@@ -7,6 +7,8 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge.Interop;
 internal static unsafe class ForgeNative
 {
     private const string Library = "Bifrost";
+    [DllImport(Library, EntryPoint = "bfForgeTextureWithSampler", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int TextureWithSampler(ForgeSafeHandle texture, uint filter, uint u, uint v, out ulong handle);
     private const CallingConvention Convention = CallingConvention.Cdecl;
     [DllImport(Library, EntryPoint = "bfForgeCreateInstanceBufferWithIds", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateInstanceBufferWithIds(ForgeSafeHandle context, ForgeNativeInstance* instances, uint* ids, ulong count, out ulong result);
@@ -43,6 +45,8 @@ internal static unsafe class ForgeNative
     internal static extern int RenderTargetTexture(ForgeSafeHandle target, uint depth, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeReadRenderTargetRgba8", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int ReadRenderTargetRgba8(ForgeSafeHandle target, byte* destination, ulong length);
+    [DllImport(Library, EntryPoint = "bfForgeBeginPassAttachments", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern unsafe int BeginPassAttachments(ForgeSafeHandle frame, ulong target, in ForgeNativePassOptions options, ForgeNativeColorAttachment* colors, uint count);
     [DllImport(Library, EntryPoint = "bfForgeBeginPass", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int BeginPass(ForgeSafeHandle frame, ulong target, in ForgeNativePassOptions options);
     [DllImport(Library, EntryPoint = "bfForgeEndPass", CallingConvention = Convention, ExactSpelling = true)]

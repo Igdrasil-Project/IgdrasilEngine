@@ -113,6 +113,9 @@ typedef struct BFForgePassOptions {
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateRenderTarget(uint64_t context, uint32_t width, uint32_t height, uint32_t colorFormat, uint32_t depthFormat, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeRenderTargetTexture(uint64_t target, uint32_t depth, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadRenderTargetRgba8(uint64_t target, uint8_t* destination, uint64_t length);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeTextureWithSampler(uint64_t texture, uint32_t filter, uint32_t u, uint32_t v, uint64_t* result);
+typedef struct BFForgeColorAttachment { uint32_t load, store; float clear[4]; uint32_t clearUint[4]; } BFForgeColorAttachment;
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPassAttachments(uint64_t frame, uint64_t target, const BFForgePassOptions* options, const BFForgeColorAttachment* colors, uint32_t count);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeEndPass(uint64_t frame);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetDepthTexture(uint64_t material, uint64_t texture);

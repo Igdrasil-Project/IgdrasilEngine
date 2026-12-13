@@ -53,6 +53,12 @@ namespace bifrost::forge
             if (static_cast<unsigned>(load) > 2) throw std::invalid_argument("Invalid attachment load operation.");
         for (auto store : {options.colorStore,options.depthStore,options.stencilStore})
             if (static_cast<unsigned>(store) > 1) throw std::invalid_argument("Invalid attachment store operation.");
+        if (!options.colors.empty() && options.colors.size() != (target ? target->_state->colors.size() : 1)) throw std::invalid_argument("Specify one operation per color attachment.");
+        for (const auto& color : options.colors)
+        {
+            if (static_cast<unsigned>(color.load) > 2 || static_cast<unsigned>(color.store) > 1) throw std::invalid_argument("Invalid per-color operation.");
+            for (auto v : color.clear) if (!std::isfinite(v)) throw std::invalid_argument("Color clear must be finite.");
+        }
         if (_passes.size() >= 1024) throw std::length_error("Forge render pass limit exceeded.");
         if (_passes.empty() && !_draws.empty()) { _passes.push_back({nullptr,_view,{},0,_draws.size()}); _passes.back().lighting = _lighting; }
         _passes.push_back({target ? target->_state : nullptr,_view,options,_draws.size(),0}); _passes.back().lighting = _lighting; _passActive = true;

@@ -8,7 +8,7 @@ internal static class ForgeRenderResourceDependencies
             (Submission:submission,Pass:pass,Execution:pass.Execution ?? new Primitives.Shaders.ShaderPassExecution()))).ToArray();
         foreach (var reader in passes)
         {
-            var inputNames = new[] { reader.Execution.InputColor,reader.Execution.InputDepth,reader.Execution.InputIds };
+            var inputNames = new[] { reader.Execution.InputColor,reader.Execution.InputDepth,reader.Execution.InputIds }.Concat(reader.Execution.TextureInputs.Select(input => input.Target));
             foreach (var inputName in inputNames)
             {
                 if (inputName is null) continue;

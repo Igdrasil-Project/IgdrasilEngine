@@ -74,8 +74,9 @@ namespace bifrost::forge::detail
                 pass.compute->ValidateDispatch(pass.groupsX,pass.groupsY,pass.groupsZ);
                 auto sampledInputs = std::vector<std::shared_ptr<TextureState>>(pass.textureParameters.begin(),pass.textureParameters.end());
                 sampledInputs.push_back(pass.inputIds); sampledInputs.push_back(pass.inputColor); sampledInputs.push_back(pass.inputDepth);
-                for (const auto& sampled : sampledInputs)
+                for (const auto& sampledView : sampledInputs)
                 {
+                    auto sampled = TextureState::Source(sampledView);
                     if (!sampled) continue;
                     if (sampled == output) throw std::logic_error("Compute cannot sample its own output attachment.");
                     if (!isValid(sampled)) throw std::logic_error("Compute input must be stored before sampling.");
@@ -86,8 +87,8 @@ namespace bifrost::forge::detail
             const auto depthFormat = target ? target->description.depthFormat : slot.depth->getProperties().format;
             const auto checkLoad = [](AttachmentLoadOperation load, bool available)
             { if (load == AttachmentLoadOperation::Load && !available) throw std::logic_error("Cannot Load an attachment before it has stored contents."); };
-            if (target) { for (const auto& color : target->colors) checkLoad(pass.options.colorLoad,isValid(color)); }
-            else checkLoad(pass.options.colorLoad,windowColorValid);
+            if (target) { for (size_t i = 0; i < target->colors.size(); ++i) checkLoad(pass.options.ColorLoad(i),isValid(target->colors[i])); }
+            else checkLoad(pass.options.ColorLoad(0),windowColorValid);
             if (depthFormat != Format::Undefined) checkLoad(pass.options.depthLoad, target ? isValid(target->depth) : windowDepthValid);
             if (HasStencil(depthFormat))
             {
@@ -99,8 +100,9 @@ namespace bifrost::forge::detail
                 const auto& draw = draws.at(i);
                 auto sampledInputs = std::vector<std::shared_ptr<TextureState>>(draw.textureParameters.begin(),draw.textureParameters.end());
                 sampledInputs.push_back(draw.idTexture); sampledInputs.push_back(draw.texture); sampledInputs.push_back(draw.depthTexture);
-                for (const auto& sampled : sampledInputs)
+                for (const auto& sampledView : sampledInputs)
                 {
+                    auto sampled = TextureState::Source(sampledView);
                     if (!sampled) continue;
                     if (target && (std::find(target->colors.begin(),target->colors.end(),sampled) != target->colors.end() || sampled == target->depth))
                         throw std::logic_error("A render pass cannot sample one of its own attachments. Use a separate target or ping-pong passes.");
@@ -110,13 +112,13 @@ namespace bifrost::forge::detail
             }
             if (target)
             {
-                for (const auto& color : target->colors) valid[color.get()] = pass.options.colorStore == AttachmentStoreOperation::Store;
+                for (size_t i = 0; i < target->colors.size(); ++i) valid[target->colors[i].get()] = pass.options.ColorStore(i) == AttachmentStoreOperation::Store;
                 if (target->depth) valid[target->depth.get()] = pass.options.depthStore == AttachmentStoreOperation::Store;
                 stencilValid[target.get()] = pass.options.stencilStore == AttachmentStoreOperation::Store;
             }
             else
             {
-                windowColorValid = pass.options.colorStore == AttachmentStoreOperation::Store;
+                windowColorValid = pass.options.ColorStore(0) == AttachmentStoreOperation::Store;
                 windowDepthValid = pass.options.depthStore == AttachmentStoreOperation::Store;
                 windowStencilValid = pass.options.stencilStore == AttachmentStoreOperation::Store;
             }
@@ -268,8 +270,13 @@ namespace bifrost::forge::detail
             {
                 if (colorFormats[i] == Format::Undefined) { rendering.colors.push_back({}); continue; }
                 RenderingAttachment color{}; color.view = target ? (samples > 1 ? target->multisampleColors[i]->view : target->colors[i]->view) : current.view;
-                color.clearColor.float32 = pass.view.clearColor; color.load = pass.options.colorLoad; color.store = pass.options.colorStore;
-                if (IsUnsignedColor(colorFormats[i])) color.clearColor.type = ClearColorType::Uint;
+                color.clearColor.float32 = pass.options.colors.empty() ? pass.view.clearColor : pass.options.colors[i].clear;
+                color.load = pass.options.ColorLoad(i); color.store = pass.options.ColorStore(i);
+                if (IsUnsignedColor(colorFormats[i]))
+                {
+                    color.clearColor.type = ClearColorType::Uint;
+                    color.clearColor.uint32 = pass.options.colors.empty() ? std::array<uint32_t,4>{} : pass.options.colors[i].clearUint;
+                }
                 if (samples > 1) { color.resolveMode = IsUnsignedColor(colorFormats[i]) ? 1u : 2u; color.resolveView = target->colors[i]->view; }
                 rendering.colors.push_back(color);
             }
@@ -348,7 +355,7 @@ namespace bifrost::forge::detail
                 slot.stencilContentValid = pass.options.stencilStore == AttachmentStoreOperation::Store;
                 windowPass = true; continue;
             }
-            for (const auto& color : pass.target->colors) { color->initialized = true; color->contentValid = pass.options.colorStore == AttachmentStoreOperation::Store; }
+            for (size_t i = 0; i < pass.target->colors.size(); ++i) { auto& color = pass.target->colors[i]; color->initialized = true; color->contentValid = pass.options.ColorStore(i) == AttachmentStoreOperation::Store; }
             for (const auto& color : pass.target->multisampleColors) color->initialized = true;
             if (pass.target->multisampleDepth) pass.target->multisampleDepth->initialized = true;
             if (pass.target->depth) { pass.target->depth->initialized = true; pass.target->depth->contentValid = pass.options.depthStore == AttachmentStoreOperation::Store; }

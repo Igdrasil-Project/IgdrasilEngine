@@ -151,13 +151,114 @@ public final class RuneIntegrationActivity implements StartupActivity.DumbAware 
                         .forEach(edit->document.replaceString(offset(afterLocal,edit.getRange().getStart()),offset(afterLocal,edit.getRange().getEnd()),edit.getNewText()));
                 }));
                 if(!ReadAction.compute(document::getText).contains("float doubleValue(float value)\n"))throw new AssertionError("Slang function formatting/rename not applied");
-                Files.writeString(Path.of(report),"RIDER_ACTUAL_IDE_OK: TextMate association, embedded Slang, LSP launch, completion, hover, symbols, editor diagnostics, definition, references, applied rename, applied formatting, embedded locals/functions, shadowing, static analysis\n"+scope.get());
+                checkAttachments(project,server);
+                checkScroll(project,server);
+                checkDemoAssetHover(project,server,"Materials/PackedMaterial.scroll",new Position(1,8),"parent: \"Materials/PackedMaterial\"");
+                checkDemoAssetHover(project,server,"Shaders/Diagnostic.rune",new Position(0,9),"shader: \"Shaders/Diagnostic\"");
+                Files.writeString(Path.of(report),"RIDER_ACTUAL_IDE_OK: TextMate association, embedded Slang, LSP launch, completion, hover, symbols, editor diagnostics, definition, references, applied rename, applied formatting, embedded locals/functions, shadowing, static analysis, NESTED_SCROLL_DEMO hover, SCROLL_CONTRACT association/completion/hover/navigation/editor-diagnostics, ATTACHMENT_CONTRACT scoped completion/hover/definition/references/applied rename\n"+scope.get());
             } catch(Throwable failure) {
                 try {Files.writeString(Path.of(report),"FAIL "+failure.toString());}catch(Exception ignored){}
             } finally {
                 ApplicationManager.getApplication().invokeLater(()->((ApplicationEx)ApplicationManager.getApplication()).exit(true,true));
             }
         },"Rune IDE integration test").start();
+    }
+    private static void checkAttachments(Project project,LspServer server) throws Exception {
+        var file=LocalFileSystem.getInstance().refreshAndFindFileByNioFile(Path.of(project.getBasePath(),"attachments.rune"));
+        if(file==null)throw new AssertionError("Missing attachment fixture");
+        ApplicationManager.getApplication().invokeAndWait(()->FileEditorManager.getInstance(project).openTextEditor(new OpenFileDescriptor(project,file),true));
+        var document=ReadAction.compute(()->FileDocumentManager.getInstance().getDocument(file));
+        String text=ReadAction.compute(document::getText);
+        var identifier=server.getDocumentIdentifier(file);
+        int reference=text.indexOf("\"Scene\" Normal Optional")+"\"Scene\" ".length();
+        boolean completed=false;
+        long deadline=System.currentTimeMillis()+15000;
+        while(System.currentTimeMillis()<deadline) {
+            var completion=server.sendRequestSync(10000,remote->remote.getTextDocumentService().completion(new CompletionParams(identifier,position(text,reference))));
+            if(completion!=null) {
+                var items=completion.isLeft()?completion.getLeft():completion.getRight().getItems();
+                if(items.stream().anyMatch(item->"Normal".equals(item.getLabel()))){completed=true;break;}
+            }
+            Thread.sleep(100);
+        }
+        if(!completed)throw new AssertionError("Attachment completion missing");
+        var attributes=server.sendRequestSync(10000,remote->remote.getTextDocumentService().completion(new CompletionParams(identifier,position(text,text.indexOf("[Range")+1))));
+        var attributeItems=attributes.isLeft()?attributes.getLeft():attributes.getRight().getItems();
+        if(attributeItems.stream().noneMatch(item->"Range".equals(item.getLabel()))||attributeItems.stream().anyMatch(item->"SRGB".equals(item.getLabel())))throw new AssertionError("Type-aware attribute completion missing");
+        var attributeSignature=server.sendRequestSync(10000,remote->remote.getTextDocumentService().signatureHelp(new SignatureHelpParams(identifier,position(text,text.indexOf("[Range(0,")+"[Range(0,".length()))));
+        if(attributeSignature==null||attributeSignature.getSignatures().stream().noneMatch(item->"Range(min, max)".equals(item.getLabel())))throw new AssertionError("Attribute signature help missing");
+        var enumCompletion=server.sendRequestSync(10000,remote->remote.getTextDocumentService().completion(new CompletionParams(identifier,position(text,text.indexOf("Int Mode = ")+"Int Mode = ".length()))));
+        var enumItems=enumCompletion.isLeft()?enumCompletion.getLeft():enumCompletion.getRight().getItems();
+        if(enumItems.stream().noneMatch(item->"4".equals(item.getLabel())&&"Transparent".equals(item.getDetail())))throw new AssertionError("Labeled Enum completion missing");
+        var enumSignature=server.sendRequestSync(10000,remote->remote.getTextDocumentService().signatureHelp(new SignatureHelpParams(identifier,position(text,text.indexOf("[Enum(")+"[Enum(".length()))));
+        if(enumSignature==null||enumSignature.getSignatures().size()!=3)throw new AssertionError("Enum signatures missing");
+        if(enumSignature.getSignatures().stream().noneMatch(item->"Enum(\"Label\" = value, ...)".equals(item.getLabel())))throw new AssertionError("Assigned Enum signature missing");
+        var semantic=server.sendRequestSync(10000,remote->remote.getTextDocumentService().semanticTokensFull(new SemanticTokensParams(identifier)));
+        if(semantic==null||semantic.getData().isEmpty())throw new AssertionError("Mapped Slang semantic tokens missing");
+        var at=position(text,reference+2);
+        var definition=server.sendRequestSync(10000,remote->remote.getTextDocumentService().definition(new DefinitionParams(identifier,at)));
+        if(definition==null||!definition.isLeft()||definition.getLeft().size()!=1)throw new AssertionError("Attachment definition missing");
+        var references=server.sendRequestSync(10000,remote->remote.getTextDocumentService().references(new ReferenceParams(identifier,at,new ReferenceContext(true))));
+        if(references.size()!=2)throw new AssertionError("Attachment references not target-scoped");
+        var hover=server.sendRequestSync(10000,remote->remote.getTextDocumentService().hover(new HoverParams(identifier,at)));
+        if(hover==null||!hover.getContents().toString().contains("SV_Target1"))throw new AssertionError("Attachment hover missing");
+        var rename=server.sendRequestSync(10000,remote->remote.getTextDocumentService().rename(new RenameParams(identifier,at,"WorldNormal")));
+        var edits=rename.getDocumentChanges().get(0).getLeft().getEdits();
+        if(edits.size()!=2)throw new AssertionError("Attachment rename not target-scoped");
+        ApplicationManager.getApplication().invokeAndWait(()->WriteCommandAction.runWriteCommandAction(project,()->{
+            edits.stream().sorted((a,b)->Integer.compare(offset(text,b.getRange().getStart()),offset(text,a.getRange().getStart())))
+                .forEach(edit->document.replaceString(offset(text,edit.getRange().getStart()),offset(text,edit.getRange().getEnd()),edit.getNewText()));
+        }));
+        String changed=ReadAction.compute(document::getText);
+        if(!changed.contains("ColorNames Color WorldNormal")||!changed.contains("ColorNames Color Normal")||!changed.contains("\"Scene\" WorldNormal Optional"))
+            throw new AssertionError("Attachment rename changed an unrelated target");
+    }
+    private static void checkScroll(Project project,LspServer server) throws Exception {
+        var file=LocalFileSystem.getInstance().refreshAndFindFileByNioFile(Path.of(project.getBasePath(),"preset-config.scroll"));
+        if(file==null)throw new AssertionError("Scroll fixture missing");
+        AtomicReference<EditorEx> editor=new AtomicReference<>();
+        ApplicationManager.getApplication().invokeAndWait(()->editor.set((EditorEx)FileEditorManager.getInstance(project).openTextEditor(new OpenFileDescriptor(project,file),true)));
+        var grammar=TextMateService.getInstance().getLanguageDescriptorByExtension("scroll");
+        if(grammar==null||!"source.scroll".contentEquals(grammar.getRootScopeName()))throw new AssertionError("Scroll TextMate association missing");
+        var document=ReadAction.compute(()->FileDocumentManager.getInstance().getDocument(file));
+        var identifier=server.getDocumentIdentifier(file);
+        long deadline=System.currentTimeMillis()+20000;
+        boolean completed=false;
+        while(System.currentTimeMillis()<deadline) {
+            var completion=server.sendRequestSync(10000,remote->remote.getTextDocumentService().completion(new CompletionParams(identifier,new Position(5,8))));
+            if(completion!=null) {
+                var items=completion.isLeft()?completion.getLeft():completion.getRight().getItems();
+                if(items.stream().anyMatch(item->"Transparent".equals(item.getLabel())&&item.getDetail().contains("4"))){completed=true;break;}
+            }
+            Thread.sleep(100);
+        }
+        if(!completed)throw new AssertionError("Scroll Enum completion missing");
+        var definition=server.sendRequestSync(10000,remote->remote.getTextDocumentService().definition(new DefinitionParams(identifier,new Position(5,3))));
+        if(definition==null||!definition.isLeft()||definition.getLeft().size()!=1||!definition.getLeft().get(0).getUri().endsWith("attachments.rune"))throw new AssertionError("Scroll property navigation missing");
+        var hover=server.sendRequestSync(10000,remote->remote.getTextDocumentService().hover(new HoverParams(identifier,new Position(5,3))));
+        if(hover==null||!hover.getContents().toString().contains("Transparent"))throw new AssertionError("Scroll hover missing");
+        ApplicationManager.getApplication().invokeAndWait(()->WriteCommandAction.runWriteCommandAction(project,()->document.setText(document.getText().replace("Gloss: 0.5","Gloss: 2"))));
+        AtomicBoolean diagnostic=new AtomicBoolean();
+        while(System.currentTimeMillis()<deadline&&!diagnostic.get()) {
+            ReadAction.run(()->DaemonCodeAnalyzerEx.processHighlights(document,project,null,0,document.getTextLength(),info->{
+                if(info.getDescription()!=null&&info.getDescription().contains("Gloss")&&info.getDescription().contains("Scroll"))diagnostic.set(true);return true;
+            }));
+            Thread.sleep(100);
+        }
+        if(!diagnostic.get())throw new AssertionError("Scroll constraint diagnostic did not reach Rider editor");
+    }
+    private static void checkDemoAssetHover(Project project,LspServer server,String path,Position position,String expected) throws Exception {
+        var file=LocalFileSystem.getInstance().refreshAndFindFileByNioFile(Path.of(project.getBasePath(),"NestedScrollDemo","Assets",path));
+        if(file==null)throw new AssertionError("Missing nested ScrollDemo fixture: "+path);
+        ApplicationManager.getApplication().invokeAndWait(()->FileEditorManager.getInstance(project).openTextEditor(new OpenFileDescriptor(project,file),true));
+        var identifier=server.getDocumentIdentifier(file);
+        long deadline=System.currentTimeMillis()+15000;
+        while(System.currentTimeMillis()<deadline) {
+            var hover=server.sendRequestSync(5000,remote->remote.getTextDocumentService().hover(new HoverParams(identifier,position)));
+            if(hover!=null&&hover.getContents()!=null&&hover.getContents().isRight()&&hover.getContents().getRight().getValue().contains(expected))return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Missing nested ScrollDemo hover: "+expected);
     }
     private static Position position(String text,int offset) {
         String before=text.substring(0,offset);int line=0;for(int i=0;i<before.length();i++)if(before.charAt(i)=='\n')line++;
@@ -168,3 +269,5 @@ public final class RuneIntegrationActivity implements StartupActivity.DumbAware 
         return start+position.getCharacter();
     }
 }
+
+

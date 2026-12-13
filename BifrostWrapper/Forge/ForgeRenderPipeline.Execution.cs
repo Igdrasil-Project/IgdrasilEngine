@@ -25,6 +25,7 @@ public sealed partial class ForgeRenderPipeline
         {
             var target = _targets[execution.Target];
             static uint Groups(uint size, uint threads) => checked((uint)(((ulong)size + threads - 1) / threads));
+            BindAttachmentInputs(execution,_computePrograms[pass.Name!].Parameters);
             frame.Dispatch(_computePrograms[pass.Name!],target,
                 execution.DispatchAuto ? Groups(target.Options.Width,execution.ThreadsX) : execution.GroupsX,
                 execution.DispatchAuto ? Groups(target.Options.Height,execution.ThreadsY) : execution.GroupsY,
@@ -36,6 +37,7 @@ public sealed partial class ForgeRenderPipeline
             return;
         }
         var material = _materials[pass.Name!];
+        BindAttachmentInputs(execution,material.Parameters);
         material.SetTexture(execution.InputColor is null ? texture ?? _white! : _colors[(execution.InputColor,execution.InputColorIndex)]);
         if (execution.InputDepth is not null) material.SetDepthTexture(_depths[execution.InputDepth]);
         if (execution.InputIds is not null) material.SetIdTexture(_colors[(execution.InputIds,execution.InputIdsIndex)]);

@@ -9,7 +9,7 @@ using IgdrasilEngine.RuneTooling.Syntax;
 namespace IgdrasilEngine.RuneTooling.LanguageServer;
 
 /// <summary>Embedded Slang operations resolved by the real compiler language service, with bounded process lifetime.</summary>
-internal sealed class SlangLanguageService : IAsyncDisposable
+internal sealed partial class SlangLanguageService : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "igdrasil-rune-slangd-" + Guid.NewGuid().ToString("N"));
@@ -43,7 +43,8 @@ internal sealed class SlangLanguageService : IAsyncDisposable
 
     internal async Task<JsonObject?> ResolveCompletion(RuneSyntaxResult syntax, JsonElement item, RuneServerOptions options, CancellationToken token)
     {
-        if (!item.TryGetProperty("data", out var data) || !data.TryGetProperty("sourceHash", out var hash) || hash.GetString() != SourceHash(syntax.Source.Text)) return JsonNode.Parse(item.GetRawText())!.AsObject();
+        if (!item.TryGetProperty("data", out var data) || !data.TryGetProperty("sourceHash", out var hash)) return JsonNode.Parse(item.GetRawText())!.AsObject();
+        if(hash.GetString()!=SourceHash(syntax.Source.Text)) throw new InvalidOperationException("Completion belongs to an older Rune document version; request completion again.");
         var position = ReadPosition(data.GetProperty("position"));
         var body = BodyAt(syntax, position);
         if (body is null) return JsonNode.Parse(item.GetRawText())!.AsObject();
@@ -167,7 +168,7 @@ internal sealed class SlangLanguageService : IAsyncDisposable
             {
                 EnsureFormatter(options.ClangFormatPath);
                 _client!.Settings["slang.format.clangFormatStyle"] = $"{{BasedOnStyle: Microsoft, IndentWidth: {Math.Clamp(tabSize, 1, 16)}, UseTab: {(spaces ? "Never" : "Always")}, TabWidth: {Math.Clamp(tabSize, 1, 16)}, ColumnLimit: 100}}";
-                await _client.Notify("workspace/didChangeConfiguration", new { settings = new { } }, deadline);
+                await _client.Configure(deadline);
                 var projection = await Open(formattedSyntax, body, options, deadline, true);
                 var result = await _client!.Request("textDocument/formatting", new { textDocument = new { uri = projection.Source.Document }, options = new { tabSize, insertSpaces = spaces } }, deadline);
                 if (result.ValueKind != JsonValueKind.Array) throw new InvalidOperationException("slangd returned no formatting edits. Check clangFormatPath.");
@@ -207,6 +208,8 @@ internal sealed class SlangLanguageService : IAsyncDisposable
                 // Semantic request acts as a barrier after didOpen/configuration, while diagnostics are pumped independently.
                 var semanticToken = projection.Tokens.LastOrDefault();
                 await _client!.Request("textDocument/hover", new { textDocument = new { uri = projection.Source.Document }, position = projection.Source.Position(semanticToken?.Offset ?? projection.PrefixLength) }, deadline);
+                if(await _client.Diagnostics(projection.Source.Document,deadline) is { } nativeDiagnostics)
+                    result.AddRange(MapDiagnostics(projection,nativeDiagnostics));
                 if (!options.StaticAnalysis || RuneLexer.Scan(new(syntax.Source.Document, body.Text)).Tokens.Any(item => item.Text == "#")) continue;
                 var lexical = RuneLexer.Scan(new(syntax.Source.Document, body.Text)).Tokens.Where(item => item.Kind is not (RuneTokenKind.Comment or RuneTokenKind.String)).ToArray();
                 // Only simple typed declarations are lint candidates; uses are resolved by slangd, including shadowed names.
@@ -264,6 +267,7 @@ internal sealed class SlangLanguageService : IAsyncDisposable
             {
                 var normalized = SlangSymbolIdentity.Normalize(projection.Source.Document);
                 if (_client is not null && _client.IsAlive) await _client.Notify("textDocument/didClose", new { textDocument = new { uri = projection.Source.Document } }, timeout.Token);
+                _client?.ForgetDiagnostics(projection.Source.Document);
                 var path = new Uri(projection.Source.Document).LocalPath;
                 if (Path.GetDirectoryName(Path.GetFullPath(path)) == Path.GetFullPath(_directory)) File.Delete(path);
                 _projections.Remove(key);
@@ -277,10 +281,13 @@ internal sealed class SlangLanguageService : IAsyncDisposable
     {
         Directory.CreateDirectory(_directory);
         var key = syntax.Source.Document + "#" + syntax.Lexical.Tokens.Where(item => item.Kind == RuneTokenKind.EmbeddedSource).ToList().IndexOf(body) + (formatting ? "#format" : "");
-        var path = Path.Combine(_directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key + syntax.Source.Text)))[..24] + ".slang");
+        var path = Path.Combine(_directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..24] + ".slang");
         var projection = new SlangProjection(syntax, body, path, !formatting);
-        if (_projections.TryGetValue(key, out var previous) && previous.Source.Text == projection.Source.Text && previous.Body.Offset == body.Offset)
+        if (_projections.TryGetValue(key, out var previous) && previous.Source.Text == projection.Source.Text)
         {
+            // Native text/version is unchanged, but Rune envelope edits can change every original line mapping.
+            projection.Version=previous.Version;
+            _projections[key]=projection;
             return projection;
         }
         if (_projections.Count >= 64 && !_projections.ContainsKey(key)) throw new InvalidOperationException("Close some Rune documents before opening more embedded stages (limit: 64).");
@@ -289,17 +296,19 @@ internal sealed class SlangLanguageService : IAsyncDisposable
             var directories = _projections.Values.Select(item => Uri.TryCreate(item.Syntax.Source.Document, UriKind.Absolute, out var uri) && uri.IsFile ? Path.GetDirectoryName(uri.LocalPath) : null)
                 .Append(Path.GetDirectoryName(original.LocalPath)).Where(item => item is not null).Distinct().ToArray();
             _client!.Settings["slang.additionalSearchPaths"] = directories;
-            await _client.Notify("workspace/didChangeConfiguration", new { settings = new { } }, token);
-        }
-        if (previous is not null)
-        {
-            await _client!.Notify("textDocument/didClose", new { textDocument = new { uri = previous.Source.Document } }, token);
-            File.Delete(new Uri(previous.Source.Document).LocalPath);
+            await _client.Configure(token);
         }
         await File.WriteAllTextAsync(path, projection.Source.Text, token);
         _projections[key] = projection;
         _identities.Clear();
-        await _client!.Notify("textDocument/didOpen", new { textDocument = new { uri = projection.Source.Document, languageId = "slang", version = 1, text = projection.Source.Text } }, token);
+        _client!.BeginDiagnostics(projection.Source.Document);
+        if(previous is null)
+            await _client.Notify("textDocument/didOpen", new { textDocument = new { uri = projection.Source.Document, languageId = "slang", version = projection.Version, text = projection.Source.Text } }, token);
+        else
+        {
+            projection.Version=previous.Version+1;
+            await _client.Notify("textDocument/didChange",new {textDocument=new {uri=projection.Source.Document,version=projection.Version},contentChanges=new[]{new {range=new RuneRange(new(0,0),previous.Source.Position(previous.Source.Text.Length)),text=projection.Source.Text}}},token);
+        }
         await _client.Request("textDocument/documentSymbol", new { textDocument = new { uri = projection.Source.Document } }, token);
         return projection;
     }
@@ -372,7 +381,7 @@ internal sealed class SlangLanguageService : IAsyncDisposable
     internal static RuneToken? BodyAt(RuneSyntaxResult syntax, RunePosition position)
     {
         var offset = syntax.Source.Offset(position);
-        return syntax.Lexical.Tokens.FirstOrDefault(item => item.Kind == RuneTokenKind.EmbeddedSource && offset >= item.Offset && offset < item.Offset + item.Length);
+        return syntax.Lexical.Tokens.FirstOrDefault(item => item.Kind == RuneTokenKind.EmbeddedSource && offset >= item.Offset && (offset < item.Offset + item.Length || offset == item.Offset + item.Length && offset == syntax.Source.Text.Length));
     }
     private static RuneRange TokenRange(SlangProjection projection, RuneToken token) => new(projection.Source.Position(token.Offset), projection.Source.Position(token.Offset + token.Length));
     internal static RuneRange ReadRange(JsonElement value) => new(ReadPosition(value.GetProperty("start")), ReadPosition(value.GetProperty("end")));

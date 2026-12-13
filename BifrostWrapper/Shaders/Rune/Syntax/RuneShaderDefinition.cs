@@ -115,6 +115,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         var lines = IgdrasilEngine.RuneTooling.Core.RuneLexer.MaskComments(source,lexical).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var index = 0;
         try { return ParseLines(lines,sourcePath,ref index); }
+        catch (RuneSyntaxException) { throw; }
         catch (Exception error) when (error is FormatException or ArgumentException or OverflowException or IOException or UnauthorizedAccessException)
         { throw new RuneSyntaxException(error.Message,Math.Max(0,index-1),error); }
     }
@@ -186,6 +187,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             builder.AppendLine("    {");
             foreach (var property in _properties)
             {
+                foreach(var attribute in property.Attributes) builder.Append("        ").AppendLine(attribute.ToString());
                 builder.Append("        ").Append(property.Type).Append(' ').Append(property.Name);
                 if (!string.IsNullOrWhiteSpace(property.DisplayName))
                     builder.Append(' ').Append('"').Append(property.DisplayName).Append('"');
@@ -334,18 +336,33 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     private static void ParseProperties(string[] lines, ref int index, ICollection<ShaderPropertyDefinition> properties)
     {
         ExpectLine(ReadNextContentLine(lines, ref index), "{");
+        var attributes = new List<ShaderPropertyAttribute>();
         while (TryReadNextContentLine(lines, ref index, out var line) && line != "}")
         {
+            var raw = lines[index-1];
+            var column = raw.IndexOf(line,StringComparison.Ordinal);
+            line = ParsePropertyAttributes(line,index-1,column,attributes);
+            if(line.Length==0) continue;
             var match = ShaderPropertyRegex().Match(line);
             if (!match.Success)
                 throw new FormatException($"Invalid Rune property declaration `{line}`.");
 
-            properties.Add(new ShaderPropertyDefinition(
+            var property = new ShaderPropertyDefinition(
                 ShaderPropertyDefinition.ParseType(match.Groups["type"].Value),
                 match.Groups["name"].Value,
                 match.Groups["value"].Value.Trim(),
-                match.Groups["display"].Success ? match.Groups["display"].Value : null));
+                match.Groups["display"].Success ? match.Groups["display"].Value : null,attributes);
+            try { if(attributes.Count>0) _ = property.CreateDefaultValue(); }
+            catch(ShaderPropertyValidationException error) when(error.Attribute is {Line: >= 0})
+            {
+                var attribute=error.Attribute!;
+                var argument=error.Argument>=0 ? attribute.Arguments[error.Argument] : null;
+                throw new RuneSyntaxException(error.Message,argument?.Line ?? attribute.Line,error,argument?.Column ?? attribute.Column,argument?.Length ?? attribute.Length);
+            }
+            properties.Add(property);
+            attributes.Clear();
         }
+        if(attributes.Count>0) throw new RuneSyntaxException("Property attributes must precede a property declaration.",attributes[0].Line);
     }
 
     private static void ParseBindings(string[] lines, ref int index, ICollection<ShaderBindingDefinition> bindings)

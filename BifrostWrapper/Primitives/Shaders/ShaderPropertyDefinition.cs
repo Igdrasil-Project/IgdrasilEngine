@@ -9,6 +9,12 @@ namespace IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 [Serializable]
 public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
 {
+    [SerializableField] private ShaderPropertyAttribute[] _attributes = [];
+    private ShaderPropertyMetadata? _metadata;
+    /// <summary>Immutable declarative property attributes in authored order.</summary>
+    public IReadOnlyList<ShaderPropertyAttribute> Attributes => Array.AsReadOnly(_attributes);
+    /// <summary>Validated immutable metadata shared with editors and runtime setters.</summary>
+    public ShaderPropertyMetadata Metadata => _metadata ??= new(this);
     [SerializableField] public ShaderPropertyType Type { get; private set; }
     [SerializableField] public string Name { get; private set; }
     [SerializableField] public string? DisplayName { get; private set; }
@@ -22,14 +28,27 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
     }
 
     public ShaderPropertyDefinition(ShaderPropertyType type, string name, string defaultValue, string? displayName = null)
+        : this(type,name,defaultValue,displayName,null) { }
+
+    /// <summary>Creates a property with immutable declarative attributes, preserving the legacy constructor ABI.</summary>
+    /// <param name="type">Property type.</param>
+    /// <param name="name">Property identifier.</param>
+    /// <param name="defaultValue">Authored default literal.</param>
+    /// <param name="displayName">Optional legacy display label.</param>
+    /// <param name="attributes">Declarative metadata copied from the supplied sequence.</param>
+    public ShaderPropertyDefinition(ShaderPropertyType type, string name, string defaultValue, string? displayName, IEnumerable<ShaderPropertyAttribute>? attributes)
     {
         Type = type;
         Name = name;
         DisplayName = displayName;
         DefaultValue = defaultValue;
+        _attributes = attributes?.ToArray() ?? [];
     }
 
-    public object? CreateDefaultValue() => Type switch
+    /// <summary>Parses and validates the default, applying only explicit Clamp policies.</summary>
+    public object? CreateDefaultValue() => ValidateValue(ParseDefaultValue());
+
+    private object? ParseDefaultValue() => Type switch
     {
         ShaderPropertyType.Float => float.Parse(DefaultValue, CultureInfo.InvariantCulture),
         ShaderPropertyType.Double => double.Parse(DefaultValue, CultureInfo.InvariantCulture),
@@ -46,6 +65,30 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
         ShaderPropertyType.String => TrimQuotes(DefaultValue),
         _ => DefaultValue
     };
+
+    /// <summary>Validates an assignment without changing state; vector numeric constraints apply to every component.</summary>
+    /// <param name="value">A value matching the declared property type.</param>
+    /// <returns>Accepted or explicitly clamped value.</returns>
+    public object? ValidateValue(object? value)
+    {
+        var metadata = Metadata;
+        return value switch
+        {
+            float number when Type == ShaderPropertyType.Float => (float)metadata.ValidateNumber(number),
+            double number when Type == ShaderPropertyType.Double => metadata.ValidateNumber(number),
+            int number when Type == ShaderPropertyType.Int => checked((int)metadata.ValidateNumber(number)),
+            uint number when Type == ShaderPropertyType.UInt => checked((uint)metadata.ValidateNumber(number)),
+            FVector2 vector when Type == ShaderPropertyType.Vector2 => new FVector2((float)metadata.ValidateNumber(vector.X),(float)metadata.ValidateNumber(vector.Y)),
+            FVector3 vector when Type == ShaderPropertyType.Vector3 => new FVector3((float)metadata.ValidateNumber(vector.X),(float)metadata.ValidateNumber(vector.Y),(float)metadata.ValidateNumber(vector.Z)),
+            FVector4 vector when Type == ShaderPropertyType.Vector4 => new FVector4((float)metadata.ValidateNumber(vector.X),(float)metadata.ValidateNumber(vector.Y),(float)metadata.ValidateNumber(vector.Z),(float)metadata.ValidateNumber(vector.W)),
+            bool when Type == ShaderPropertyType.Bool => value,
+            string when Type is ShaderPropertyType.String or ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D => value,
+            FMatrix2x2 when Type == ShaderPropertyType.Matrix2x2 => value,
+            FMatrix3x3 when Type == ShaderPropertyType.Matrix3x3 => value,
+            FMatrix4x4 when Type == ShaderPropertyType.Matrix4x4 => value,
+            _ => throw new ShaderPropertyValidationException(Name,$"Expected {Type}, received {value?.GetType().Name ?? "null"}.")
+        };
+    }
 
     public static ShaderPropertyType ParseType(string value)
     {
@@ -96,12 +139,13 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
                && Type == other.Type
                && string.Equals(Name, other.Name, StringComparison.Ordinal)
                && string.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal)
-               && string.Equals(DefaultValue, other.DefaultValue, StringComparison.Ordinal);
+               && string.Equals(DefaultValue, other.DefaultValue, StringComparison.Ordinal)
+               && _attributes.SequenceEqual(other._attributes);
     }
 
     public override bool Equals(object? obj) => obj is ShaderPropertyDefinition other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine((int)Type, Name, DisplayName, DefaultValue);
+    public override int GetHashCode() { var hash=new HashCode(); hash.Add(Type); hash.Add(Name); hash.Add(DisplayName); hash.Add(DefaultValue); foreach(var attribute in _attributes) hash.Add(attribute); return hash.ToHashCode(); }
 
     private static string TrimQuotes(string value)
     {

@@ -126,7 +126,7 @@ public sealed partial class ForgeContext : ForgeObject
             ForgeNative.Check(options.Storage
                 ? ForgeNative.CreateStorageTarget(Handle, options.Width, options.Height, data, (uint)formats.Length, (uint)options.DepthFormat, options.Samples, out target)
                 : ForgeNative.CreateRenderTargetMulti(Handle, options.Width, options.Height, data, (uint)formats.Length, (uint)options.DepthFormat, options.Samples, out target));
-        return new ForgeRenderTarget(target, this, options with { ColorFormats = Array.AsReadOnly(colors) });
+        return new ForgeRenderTarget(target, this, options with { ColorFormats = Array.AsReadOnly(colors), ColorNames = Array.AsReadOnly(options.ColorNames.ToArray()) });
     }
 
     /// <summary>Compiles every pass and creates an automatically scheduled render pipeline. Targets are allocated on its first Execute.</summary>

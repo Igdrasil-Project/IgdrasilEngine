@@ -1,0 +1,7 @@
+version: 1
+name: SSRLow
+parent: Effects/SSRHigh
+parameters:
+  SolverType: Linear
+  MaxSteps: 32
+  Factor: 0.5

@@ -12,6 +12,7 @@ namespace bifrost::forge::detail
         bool usesSceneResources = false;
         DepthStencilSettings depthStencil;
         std::map<std::tuple<std::vector<Format>,Format,uint32_t>, GraphicsPipeline*> pipelines;
+        std::vector<Shader*> attachmentVariants;
         ~MaterialProgramState();
         GraphicsPipeline& Pipeline(Format format, Format depthFormat = Format::D32SfloatS8Uint);
         GraphicsPipeline& Pipeline(const std::vector<Format>& formats, Format depthFormat, uint32_t samples);

@@ -8,8 +8,9 @@ async function start(context) {
   const command = server.toLowerCase().endsWith('.dll') ? config.get('dotnetPath', 'dotnet') : server;
   const args = server.toLowerCase().endsWith('.dll') ? [server] : [];
   client = new LanguageClient('rune', 'Rune Language Server', { command, args }, {
-    documentSelector: [{ language: 'rune', scheme: 'file' }, { language: 'rune', scheme: 'untitled' }],
-    synchronize: { configurationSection: 'rune' },
+    workspaceFolder: vscode.workspace.workspaceFolders?.[0],
+    documentSelector: [{ language: 'rune', scheme: 'file' }, { language: 'rune', scheme: 'untitled' }, { language: 'scroll', scheme: 'file' }, { language: 'scroll', scheme: 'untitled' }],
+    synchronize: { configurationSection: 'rune', fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{rune,shader,scroll,png,jpg,jpeg,bmp,hdr,tga}') },
     initializationOptions: {
       autoDownloadTools: config.get('autoDownloadTools'), toolchainCachePath: config.get('toolchainCachePath'),
       slangCompilerPath: config.get('slangCompilerPath'), slangDiagnostics: config.get('slangDiagnostics'),
@@ -29,3 +30,5 @@ exports.activate = async context => {
   await start(context);
 };
 exports.deactivate = async () => { if (client) await client.stop(); };
+
+

@@ -212,6 +212,9 @@ public sealed class AssetIndex
         var extension = Path.GetExtension(path).ToLowerInvariant();
         switch (extension)
         {
+            case ".scroll":
+                properties.Add("Type", "Scroll");
+                break;
             case ".scene":
                 properties.Add("Content", "Scene");
                 SetContainerProperties(path, properties);

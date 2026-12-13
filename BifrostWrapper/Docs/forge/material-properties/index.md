@@ -188,3 +188,7 @@ depth доступны CPU-методы `ForgeView.GetProjectionMatrices`; [пр
 
 Далее: [синтаксис Rune и параметры Pass](../../rune/),
 [автоматические проходы](../automatic-passes/), [Compute](../compute-passes/).
+
+[Атрибуты Rune: constraints, editor metadata и texture requirements](../../../../Rune/Docs/attributes/).
+[Scroll: конфигурации экземпляров Rune и пакетируемые presets](../../../../Rune/Docs/scroll/).
+

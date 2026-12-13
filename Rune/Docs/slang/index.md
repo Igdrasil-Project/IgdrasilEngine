@@ -5,6 +5,70 @@ category: Guides
 tags: [rune, slang, formatting, navigation, references, rename, static-analysis]
 ---
 
+## Полный embedded IntelliSense в 0.6.0
+
+Используется официальный [Slang language server](https://github.com/shader-slang/slang-vscode-extension),
+а не отдельный анализатор языка. Для pinned slangc/slangd 2026.23 фактически
+проверен initialize handshake: native serverInfo сообщает SlangLanguageServer 1.8
+(это версия server protocol implementation, а не compiler release). Capabilities
+сохранены в artifacts/rune-slangd-capabilities.json.
+
+| Возможность | Проверенное поведение |
+| --- | --- |
+| Context completion | Реальные native items с compiler-resolved types, scopes и mapped edits |
+| Local variables / parameters | Имена с учётом места объявления и shadowing |
+| Structures | SurfaceData.normal/roughness и user-defined types |
+| Engine types | RuneLightData/RuneLights и их members из runtime preamble |
+| Material textures | Методы Sampler2D, объявленного реальным Forge layout |
+| Intrinsics | Native Slang sin и другие доступные compiler symbols |
+| Functions / overloads | Native completions и signature help с параметрами/перегрузками |
+| Hover / type information | Native inferred types и документация символов, предоставляемая slangd |
+| Definition | Authored Rune ranges или реальный внешний Slang module |
+| References / rename | Compiler-definition identities для текущего authored stage; не lexical name replacement |
+| Semantic diagnostics | Несохранённые syntax/type/undefined-identifier errors без slangc и без GPU |
+| Semantic highlighting | Native token data, remapped по UTF-16; generated prefix исключён |
+
+У каждого pass/stage отдельный stable virtual URI и возрастающая didChange version.
+Обновления используют explicit replacement range предыдущего virtual text: pinned slangd объявляет incremental sync, поэтому range-less full changes не отправляются. Последняя diagnostic publication сохраняется, пока native server не пришлёт replacement/clear: одинаковые payloads он может дедуплицировать.
+Projection содержит реальный RuneSemanticToSlangLowerer preamble: material uniforms,
+textures, bindings, camera/light built-ins и pass-specific resources. Stage body
+копируется без переписывания expressions, включая ошибочные/незавершённые statements.
+Source maps двунаправленные: Rune caret → Slang, compiler range → Rune. Embedded
+changes не требуют сохранения файла. Closing document закрывает его virtual stages.
+
+Search paths — каталоги открытых file-backed Rune documents. Configuration response
+от slangd подтверждается перед открытием stage: иначе первый import мог анализироваться
+до применения search paths. Imported .slang modules проверены на local/shared disk.
+Unsaved overlays внешних modules, arbitrary workspace-wide imports и remote files
+без общего filesystem не реализованы. Source declarations и resources generated
+prefix никогда не изменяются через mapped editor edits. Auto-import edits, попавшие
+в generated preamble, отклоняются. Stale completion resolve возвращает ошибку;
+versioned rename и request cancellation защищают новый document snapshot.
+
+При работающем slangd semantic completion не заменяется общим списком keywords:
+ошибка backend возвращается явно. Дополнительные balanced syntax snippets помечены
+как snippets и не добавляются к member completion. Пока tools готовятся либо
+slangLanguageServices явно выключен, доступны документированные offline syntax hints.
+
+Семантическая legend переводится по именам token types из фактического handshake,
+а не по предположению об их индексах. Generated tokens удаляются; overlapping
+macro/variable classifications native server сводятся к неперекрывающимся исходным
+spans. VS Code регистрирует стандартный semantic provider; Rider plugin явно
+включает standard semantic token/color mapping для .rune TextMate-backed файлов.
+Оформление цветов зависит от theme/settings IDE.
+
+slangd публикует diagnostics notifications при periodic update. Rune нормализует
+percent-encoded Windows drive URI, сохраняет source mapping и отбрасывает
+устаревшие Rune snapshots. Лимиты: до 64 одновременно открытых virtual stages;
+operations ограничены compilationTimeout. При cancellation/timeout native process
+может перезапуститься. Вся интеграция headless: graphics initialization отсутствует.
+
+Pinned slangd не объявляет native references/rename providers. Используется
+существующая bounded реализация через его definition identities; отдельного
+Slang semantic analyzer нет. Workspace-wide rename, preprocessing-aware edits,
+prototype linking, изменение external/generated declarations не заявляются.
+Другие версии slangd и visual themes, не перечисленные в [validation](../validation/),
+не считаются проверенными.
 ## Установка и настройки
 
 Начиная с IDE packages 0.3.0, команды Format Document/Reformat Code, Go to
@@ -34,8 +98,8 @@ VS Code settings:
 в PATH. На Linux используй соответствующие Linux executables. В Rider те же
 поля и переключатели находятся в Settings → Languages & Frameworks → Rune.
 
-- slangLanguageServices включает embedded navigation/rename/formatting.
-- slangDiagnostics включает ошибки типов/имён и warnings от runtime compiler.
+- slangLanguageServices включает official completion, hover/signatures, semantic diagnostics, semantic highlighting, navigation/rename/formatting.
+- slangDiagnostics дополнительно включает глубокую проверку через slangc. Semantic errors slangd остаются доступны и при false, если slangLanguageServices включён.
 - staticAnalysis добавляет informational hints о неиспользуемых locals/parameters.
   Этот переключатель не отключает compiler errors.
 - compilationTimeout ограничивает Slang editor operation, включая ожидание
@@ -95,8 +159,7 @@ formatting не объявлены. При отсутствии clang-format с�
 
 ## Статический анализ
 
-Ошибки синтаксиса/типов, неизвестные идентификаторы и compiler warnings проверяются
-существующим Slang compiler backend с тем же lowering, что использует движок.
+Ошибки синтаксиса/типов и неизвестные идентификаторы приходят напрямую из официального slangd даже без slangc. Дополнительная глубокая проверка slangc использует тот же runtime lowering.
 Они отображаются в исходных Rune ranges и обновляются после unsaved edits.
 Проверка не запускает игру или Vulkan.
 
@@ -127,7 +190,7 @@ resources не выдаются за locals, а обращения к однои
   переписываются. Full workspace Slang refactoring не объявляется.
 
 Подсветка и Rune completion остаются общими; это не копия полного Slang parser.
-Используются [Slang language service](https://github.com/shader-slang/slang/tree/v2026.23/source/slang/language-server)
+Используются [Slang language service](https://github.com/shader-slang/slang-vscode-extension)
 и [LLVM clang-format](https://clang.llvm.org/docs/ClangFormat.html).
 Сборка и фактические результаты: [validation](../validation/).
 

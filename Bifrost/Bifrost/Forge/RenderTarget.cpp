@@ -1,5 +1,6 @@
 #include "RenderTarget.h"
 #include "Detail/ColorFormats.h"
+#include "../Vulkan/PhysicalDevices/VulkanPhysicalDevice.h"
 #include "RenderContext.h"
 #include "Detail/RenderTargetState.h"
 #include "../Core/Images/Image.h"
@@ -43,6 +44,8 @@ namespace bifrost::forge
             throw std::invalid_argument("Render targets need positive dimensions and at least one attachment.");
         if (formats.size() > 8 || !description.samples || description.samples > 64 || (description.samples & (description.samples - 1)))
             throw std::invalid_argument("Forge targets require at most eight colors and samples of 1,2,4,8,16,32 or 64.");
+        if (const auto* physical = dynamic_cast<const vulkan::VulkanPhysicalDevice*>(_state->device->getParent()))
+            if (formats.size() > physical->getInternal().getProperties().limits.maxColorAttachments) throw std::invalid_argument("Render target exceeds physical-device maxColorAttachments.");
         for (auto format : formats)
             if (format != Format::R8G8B8A8Unorm && format != Format::R8G8B8A8Srgb && format != Format::R16G16B16A16Sfloat && format != Format::R32G32B32A32Sfloat && !detail::IsUnsignedColor(format))
                 throw std::invalid_argument("Unsupported Forge color attachment format.");
@@ -75,6 +78,8 @@ namespace bifrost::forge
             texture->sampler = &_state->device->CreateSampler(sampler);
             return texture;
         };
+        if (const auto* physical = dynamic_cast<const vulkan::VulkanPhysicalDevice*>(_state->device->getParent()))
+            if (formats.size() > physical->getInternal().getProperties().limits.maxColorAttachments) throw std::invalid_argument("Render target exceeds physical-device maxColorAttachments.");
         for (auto format : formats)
         {
             state->colors.push_back(create(format,false,1));

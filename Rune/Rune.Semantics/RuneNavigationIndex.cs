@@ -33,6 +33,15 @@ public sealed class RuneNavigationIndex
         foreach (var line in tokens.GroupBy(token => source.Position(token.Offset).Line))
         {
             var items = line.ToArray();
+            if (items.Length == 0 || items[0].Text != "ColorNames") continue;
+            var target = outline.LastOrDefault(item => item.Category == "RenderTarget" && RuneBuiltInProvider.Contains(item.Range, source.Position(items[0].Offset)));
+            if (target is null) continue;
+            foreach (var name in items.Skip(1).Where(item => item.Kind == RuneTokenKind.Identifier))
+                _symbols.Add(new(name.Text, "Attachment", TokenRange(name)) { Owner = target.Name });
+        }
+        foreach (var line in tokens.GroupBy(token => source.Position(token.Offset).Line))
+        {
+            var items = line.ToArray();
             if (items.Length == 0) continue;
             var context = outline.LastOrDefault(item => RuneBuiltInProvider.Contains(item.Range, source.Position(items[0].Offset)));
             if (context?.Category == "Bindings" && items.Length >= 5 && items[2].Text == "-" && items[3].Text == ">")
@@ -43,6 +52,20 @@ public sealed class RuneNavigationIndex
                 else _symbols.Add(new(items[4].Text, "Alias", TokenRange(items[4])));
             }
             if (context?.Category != "Pass" || items.Length < 2) continue;
+            if (items[0].Text == "InputTexture")
+            {
+                Unique(items[1].Text, "Property")?.References.Add(TokenRange(items[1]));
+                if (items.Length > 2) Unique(items[2].Text.Trim('"'), "RenderTarget")?.References.Add(TokenRange(items[2]));
+                if (items.Length > 3)
+                {
+                    var targetName = items[2].Text.Trim('"');
+                    var attachments = _symbols.Where(item => item.Category == "Attachment" && item.Owner == targetName && item.Name == items[3].Text).ToArray();
+                    if (attachments.Length == 1) attachments[0].References.Add(TokenRange(items[3]));
+                }
+                for (var index = 4; index + 1 < items.Length; index++)
+                    if (items[index].Text == "Optional") Unique(items[index + 1].Text, "Property")?.References.Add(TokenRange(items[index + 1]));
+                continue;
+            }
             var category = items[0].Text switch
             {
                 "Target" or "InputColor" or "InputDepth" or "InputIds" => "RenderTarget",
@@ -82,7 +105,7 @@ public sealed class RuneNavigationIndex
         if (syntax.Definition?.Passes.SelectMany(pass => pass.Stages).Any(stage => stage.SourcePath is not null && stage.Code is null) == true)
             foreach (var symbol in _symbols.Where(item => item.Category is "Property" or "Alias"))
                 symbol.RenameBlocker = "File-backed stages are not rewritten. Inline the stage or rename its Slang references separately.";
-        foreach (var group in _symbols.GroupBy(item => (Category: item.Category == "Alias" ? "Property" : item.Category, item.Name)).Where(group => group.Count() > 1))
+        foreach (var group in _symbols.GroupBy(item => (Category: item.Category == "Alias" ? "Property" : item.Category, item.Name, item.Owner)).Where(group => group.Count() > 1))
             foreach (var symbol in group) symbol.RenameBlocker = "Duplicate declarations make this symbol ambiguous.";
     }
 
@@ -106,11 +129,13 @@ public sealed class RuneNavigationIndex
         if (symbol.RenameBlocker is not null) throw new ArgumentException(symbol.RenameBlocker);
         if (newName == symbol.Name) return [];
         var identifier = symbol.Category is "Property" or "Alias";
+        if (symbol.Category == "Attachment" && !Regex.IsMatch(newName, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+            throw new ArgumentException("An attachment name must be an ASCII identifier.");
         if (identifier ? !Regex.IsMatch(newName, @"^[A-Za-z_][A-Za-z0-9_]*$") || newName.StartsWith("Rune", StringComparison.Ordinal) || newName.StartsWith("_Rune", StringComparison.Ordinal) || newName == "main" || RuneLanguageFacts.Keywords.Contains(newName) || IsReserved(newName)
             : string.IsNullOrWhiteSpace(newName) || newName.Any(character => char.IsControl(character) || character is '"' or '\\'))
             throw new ArgumentException("The new name is not a valid, non-reserved Rune symbol name.");
         if (_symbols.Any(other => !ReferenceEquals(other, symbol) && other.Name == newName &&
-            (identifier ? other.Category is "Property" or "Alias" : other.Category == symbol.Category)))
+            (identifier ? other.Category is "Property" or "Alias" : other.Category == symbol.Category && other.Owner == symbol.Owner)))
             throw new ArgumentException("The new name conflicts with an existing declaration.");
         if (identifier && _shaderTokens.Any(token => token.Kind == RuneTokenKind.Identifier && token.Text == newName))
             throw new ArgumentException("The new name already occurs in embedded Slang and may capture another symbol.");

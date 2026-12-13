@@ -1,0 +1,6 @@
+version: 1
+name: PackedMaterial
+parent: Materials/Default
+parameters:
+  Albedo: Textures/Packed
+  RoughnessIndex: Z

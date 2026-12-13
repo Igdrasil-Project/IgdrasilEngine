@@ -25,3 +25,8 @@ embedded toolchain.json resource.
 
 Slang: https://github.com/shader-slang/slang/releases/tag/v2026.23
 clang-format: https://pypi.org/project/clang-format/21.1.7/
+
+## Scroll YAML
+
+The shared server redistributes YamlDotNet 17.1.0, Copyright (c) Antoine Aubry and contributors, under MIT. See YAMLDOTNET-LICENSE.txt. The engine already uses this exact dependency; Scroll uses the node model without arbitrary object deserialization.
+

@@ -46,3 +46,6 @@ API сохраняют прежние namespaces.
 Композиция эффектов: [Scene / Previous / Output](../../BifrostWrapper/Docs/forge/post-processing/).
 
 Изменения реализации и документации подготовлены при помощи AI.
+- [Именованные render attachments, InputTexture и optional resources](../../BifrostWrapper/Docs/forge/attachments/).
+- [Атрибуты Properties и validation metadata](./attributes/).
+- [Scroll: декларативные экземпляры Rune, наследование, упаковка и IDE](./scroll/).

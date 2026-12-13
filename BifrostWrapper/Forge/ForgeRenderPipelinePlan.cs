@@ -61,7 +61,32 @@ public sealed class ForgeRenderPipelinePlan
                     throw new ArgumentException("Compute passes use storage writes instead of graphics load/store operations.");
             }
             else if (pass.Stages.Any(stage => stage.Type == ShaderType.ComputeShader)) throw new ArgumentException("Compute stages require Draw Compute.");
+            var textureProperties = new HashSet<string>(StringComparer.Ordinal);
+            var availabilityProperties = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var input in execution.TextureInputs)
+            {
+                if (!textureProperties.Add(input.Property)) throw new ArgumentException($"Duplicate InputTexture property '{input.Property}' in '{pass.Name}'.");
+                var property = definition.Properties.SingleOrDefault(property => property.Name == input.Property);
+                if (property?.Type is not (ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D)) throw new ArgumentException($"InputTexture '{input.Property}' requires a Texture2D/UIntTexture2D property.");
+                if (input.Availability is not null && definition.Properties.SingleOrDefault(property => property.Name == input.Availability)?.Type != ShaderPropertyType.Bool)
+                    throw new ArgumentException($"Optional input '{input.Property}' requires Bool property '{input.Availability}'.");
+                if (input.Availability is not null && !availabilityProperties.Add(input.Availability)) throw new ArgumentException($"Availability flag '{input.Availability}' must identify one input per pass.");
+                if (input.Sampler is { } sampler && (!Enum.IsDefined(sampler.Filter) || !Enum.IsDefined(sampler.AddressU) || !Enum.IsDefined(sampler.AddressV) || (property.Type == ShaderPropertyType.UIntTexture2D && sampler.Filter != ForgeSamplerFilter.Nearest)))
+                    throw new ArgumentException($"InputTexture '{input.Property}' has invalid sampler options; integer inputs require Nearest.");
+                var source = Find(input.Target);
+                var exists = ForgeAttachmentNames.TryResolve(source.ColorNames,source.ColorFormats.Count,input.Attachment,out var location);
+                if (source.Name == execution.Target && (!compute || !exists || location == execution.OutputColorIndex)) throw new ArgumentException($"InputTexture '{input.Property}' cannot sample its output attachment.");
+                if (!exists && (input.Availability is null || !source.External)) throw new ArgumentException($"Unknown attachment '{source.Name}/{input.Attachment}'. Declare ColorNames/ColorFormats, or use an optional external input.");
+                if (exists)
+                {
+                    var unsigned = source.ColorFormats[(int)location] is ForgeRenderTargetColorFormat.R32Uint or ForgeRenderTargetColorFormat.Rg32Uint or ForgeRenderTargetColorFormat.Rgba32Uint;
+                    if (unsigned != (property.Type == ShaderPropertyType.UIntTexture2D)) throw new ArgumentException($"InputTexture '{input.Property}' numeric type does not match '{source.Name}/{input.Attachment}'.");
+                    if (!storedColors.Contains((source.Name,location))) throw new ArgumentException($"InputTexture '{source.Name}/{input.Attachment}' must be stored before sampling.");
+                }
+            }
             var colorCount = target?.ColorFormats.Count ?? 1;
+            var operations = execution.ToPassOptions();
+            if (operations.ColorAttachments.Length != 0 && (compute || operations.ColorAttachments.Length != colorCount)) throw new ArgumentException($"Pass '{pass.Name}' ColorAttachment must specify every graphics output location.");
             var depthFormat = target?.DepthFormat ?? ForgeRenderTargetDepthFormat.Depth32FloatStencil8;
             var hasDepth = depthFormat != ForgeRenderTargetDepthFormat.None;
             var hasStencil = depthFormat is ForgeRenderTargetDepthFormat.Depth24Stencil8 or ForgeRenderTargetDepthFormat.Depth32FloatStencil8;
@@ -100,14 +125,14 @@ public sealed class ForgeRenderPipelinePlan
             }
             if (compute) { storedColors.Add((execution.Target,execution.OutputColorIndex)); continue; }
             var history = available.GetValueOrDefault(execution.Target);
-            if ((colorCount > 0 && execution.ColorLoad == ForgeAttachmentLoadOperation.Load && Enumerable.Range(0,colorCount).Any(index => !storedColors.Contains((execution.Target,(uint)index)))) ||
+            if ((colorCount > 0 && Enumerable.Range(0,colorCount).Any(index => operations.LoadColor(index) == ForgeAttachmentLoadOperation.Load && !storedColors.Contains((execution.Target,(uint)index)))) ||
                 (hasDepth && execution.DepthLoad == ForgeAttachmentLoadOperation.Load && !history.Depth) ||
                 (hasStencil && execution.StencilLoad == ForgeAttachmentLoadOperation.Load && !history.Stencil))
                 throw new ArgumentException($"Pass '{pass.Name}' cannot Load contents before an earlier Store in this execution.");
             available[execution.Target] = (colorCount > 0 && execution.ColorStore == ForgeAttachmentStoreOperation.Store,
                 hasDepth && execution.DepthStore == ForgeAttachmentStoreOperation.Store, hasStencil && execution.StencilStore == ForgeAttachmentStoreOperation.Store);
             for (uint index = 0; index < colorCount; index++)
-                if (execution.ColorStore == ForgeAttachmentStoreOperation.Store) storedColors.Add((execution.Target,index)); else storedColors.Remove((execution.Target,index));
+                if (operations.StoreColor((int)index) == ForgeAttachmentStoreOperation.Store) storedColors.Add((execution.Target,index)); else storedColors.Remove((execution.Target,index));
         }
     }
 }

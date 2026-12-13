@@ -1,0 +1,7 @@
+version: 1
+name: EditorScroll
+type: Pipeline
+shader: attachments
+parameters:
+  Mode: Transparent
+  Gloss: 0.5

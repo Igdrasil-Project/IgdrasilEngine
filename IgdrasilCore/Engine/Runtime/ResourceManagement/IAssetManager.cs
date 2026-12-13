@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 namespace IgdrasilEngine.Engine.Runtime.ResourceManagement;
 
@@ -25,6 +26,16 @@ public interface IAssetManager
     /// <param name="path">Путь к ассету</param>
     /// <param name="callback">Обратный вызов при загрузке ассета</param>
     public void RequestAsset<T>(string path, Action<T> callback);
+
+    /// <summary>
+    /// Пытается получить ассет указанного типа по заданному пути
+    /// </summary>
+    /// <typeparam name="T">Тип ассета</typeparam>
+    /// <param name="path">Путь к ассету</param>
+    /// <param name="value">Найденный ассет, если он существует</param>
+    /// <returns>Возвращает true, если ассет найден, иначе false</returns>
+    public bool TryGetAsset<T>(string path, [NotNullWhen(true)] out T? value);
+
     /// <summary>
     /// Обновляет менеджер ассетов (обработка очереди запросов)
     /// </summary>

@@ -8,9 +8,11 @@ import java.util.Map;
 import java.util.Locale;
 
 public final class RuneServerDescriptor extends ProjectWideLspServerDescriptor {
+    private final com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport semanticTokens = new RuneSemanticTokensSupport();
     public RuneServerDescriptor(Project project) { super(project, "Rune"); }
-    @Override public boolean isSupportedFile(VirtualFile file) { return "rune".equalsIgnoreCase(file.getExtension()); }
-    @Override public String getLanguageId(VirtualFile file) { return "rune"; }
+    @Override public com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport getLspSemanticTokensSupport() { return semanticTokens; }
+    @Override public boolean isSupportedFile(VirtualFile file) { return "rune".equalsIgnoreCase(file.getExtension()) || "scroll".equalsIgnoreCase(file.getExtension()); }
+    @Override public String getLanguageId(VirtualFile file) { return "scroll".equalsIgnoreCase(file.getExtension()) ? "scroll" : "rune"; }
     @Override public GeneralCommandLine createCommandLine() {
         var state=RuneSettings.getInstance().getState();
         var server=state.serverPath.isBlank() ? RunePluginPaths.root().resolve("server/Rune.LanguageServer.dll").toString() : state.serverPath;
@@ -27,3 +29,4 @@ public final class RuneServerDescriptor extends ProjectWideLspServerDescriptor {
             Map.entry("diagnosticDebounce",state.diagnosticDebounce),Map.entry("compilationTimeout",state.compilationTimeout),Map.entry("logLevel",state.logLevel));
     }
 }
+

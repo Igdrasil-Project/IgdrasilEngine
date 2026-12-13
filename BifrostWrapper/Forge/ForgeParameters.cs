@@ -57,11 +57,18 @@ public sealed class ForgeParameters : IDisposable
     private void Floats(string name, ShaderPropertyType type, ReadOnlySpan<float> values, int columns = 0)
     {
         var offset = Offset(name,type);
-        foreach (var value in values) if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(values),"Parameters must contain finite values.");
+        var metadata = Layout.Find(name,type).Property.Metadata;
+        Span<float> accepted = stackalloc float[values.Length];
+        values.CopyTo(accepted);
+        for(var index=0;index<accepted.Length;index++)
+        {
+            if (!float.IsFinite(accepted[index])) throw new ArgumentOutOfRangeException(nameof(values),"Parameters must contain finite values.");
+            accepted[index]=(float)metadata.ValidateNumber(accepted[index]);
+        }
         for (var index = 0; index < values.Length; index++)
         {
             var element = columns == 0 ? index * 4 : index / columns * 16 + index % columns * 4;
-            BinaryPrimitives.WriteSingleLittleEndian(_data.AsSpan(offset + element,4),values[index]);
+            BinaryPrimitives.WriteSingleLittleEndian(_data.AsSpan(offset + element,4),accepted[index]);
         }
         Changed();
     }
@@ -71,12 +78,25 @@ public sealed class ForgeParameters : IDisposable
     /// <returns>True if a property with the specified name exists; otherwise, false.</returns>
     public bool Has(string name) => Layout.Properties.Any(property => property.Name == name);
 
+    /// <summary>Sets an Int/UInt property by an exact textual Enum label. Failed assignments leave state unchanged.</summary>
+    /// <param name="name">Property identifier.</param>
+    /// <param name="label">Case-sensitive declared Enum label.</param>
+    public void SetEnum(string name,string label)
+    {
+        Check();
+        var property=Layout.Properties.FirstOrDefault(item=>item.Name==name) ?? throw new KeyNotFoundException($"Unknown material property '{name}'.");
+        var value=property.Metadata.ResolveEnum(label);
+        if(property.Type==ShaderPropertyType.Int) SetInt(name,checked((int)value));
+        else if(property.Type==ShaderPropertyType.UInt) SetUInt(name,checked((uint)value));
+        else throw new ArgumentException($"Property '{name}' is not an Int/UInt textual Enum.");
+    }
+
     /// <summary>Sets a Float property for subsequent draws/dispatches.</summary>
     public void SetFloat(string name, float value) => Floats(name,ShaderPropertyType.Float,[value]);
     /// <summary>Sets an Int property.</summary>
-    public void SetInt(string name, int value) { var offset = Offset(name,ShaderPropertyType.Int); BinaryPrimitives.WriteInt32LittleEndian(_data.AsSpan(offset,4),value); Changed(); }
+    public void SetInt(string name, int value) { var offset = Offset(name,ShaderPropertyType.Int); value=checked((int)Layout.Find(name,ShaderPropertyType.Int).Property.Metadata.ValidateNumber(value)); BinaryPrimitives.WriteInt32LittleEndian(_data.AsSpan(offset,4),value); Changed(); }
     /// <summary>Sets a UInt property.</summary>
-    public void SetUInt(string name, uint value) { var offset = Offset(name,ShaderPropertyType.UInt); BinaryPrimitives.WriteUInt32LittleEndian(_data.AsSpan(offset,4),value); Changed(); }
+    public void SetUInt(string name, uint value) { var offset = Offset(name,ShaderPropertyType.UInt); value=checked((uint)Layout.Find(name,ShaderPropertyType.UInt).Property.Metadata.ValidateNumber(value)); BinaryPrimitives.WriteUInt32LittleEndian(_data.AsSpan(offset,4),value); Changed(); }
     /// <summary>Sets a Bool property.</summary>
     public void SetBool(string name, bool value) { var offset = Offset(name,ShaderPropertyType.Bool); BinaryPrimitives.WriteUInt32LittleEndian(_data.AsSpan(offset,4),value ? 1u : 0u); Changed(); }
     /// <summary>Sets a Vector2 property.</summary>
@@ -102,8 +122,10 @@ public sealed class ForgeParameters : IDisposable
             var unsigned = texture.ColorFormat is ForgeRenderTargetColorFormat.R32Uint or ForgeRenderTargetColorFormat.Rg32Uint or ForgeRenderTargetColorFormat.Rgba32Uint;
             if (unsigned != (entry.Property.Type == ShaderPropertyType.UIntTexture2D) || texture.ColorFormat == ForgeRenderTargetColorFormat.None)
                 throw new ArgumentException($"Texture numeric type does not match property '{name}'.");
+            entry.Property.Metadata.ValidateTexture(texture.ColorFormat,texture.MipLevels);
             retained = Retain(texture);
         }
+        else entry.Property.Metadata.ValidateTexture(ForgeRenderTargetColorFormat.Rgba8,1); // Native null fallback is linear white.
         _textures[entry.Texture]?.Dispose(); _textures[entry.Texture] = retained; _textureAssigned[entry.Texture] = true; Changed();
     }
     private static ForgeTexture Retain(ForgeTexture texture)
@@ -123,7 +145,7 @@ public sealed class ForgeParameters : IDisposable
                 SetTexture(property.Name,loader(path) ?? throw new InvalidOperationException($"Texture loader returned null for '{path}'."));
         }
     }
-    private static bool IsDefaultTexture(string name) => name.Equals("white",StringComparison.OrdinalIgnoreCase) || name.Equals("black",StringComparison.OrdinalIgnoreCase) || name.Equals("normal",StringComparison.OrdinalIgnoreCase);
+    internal static bool IsDefaultTexture(string name) => name.Equals("white",StringComparison.OrdinalIgnoreCase) || name.Equals("black",StringComparison.OrdinalIgnoreCase) || name.Equals("normal",StringComparison.OrdinalIgnoreCase);
     internal void ResolveDefaultTextures(ForgeContext context)
     {
         foreach (var property in Layout.Properties)
@@ -140,6 +162,8 @@ public sealed class ForgeParameters : IDisposable
         foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D))
         {
             var entry = Layout.FindTexture(property.Name); var path = (string)property.CreateDefaultValue()!;
+            if(_textures[entry.Texture] is null && property.Type==ShaderPropertyType.Texture2D)
+                property.Metadata.ValidateTexture(ForgeRenderTargetColorFormat.Rgba8,1);
             if ((property.Type == ShaderPropertyType.UIntTexture2D && _textures[entry.Texture] is null) || (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path)))
                 throw new InvalidOperationException($"Texture property '{property.Name}' default '{path}' is not loaded. Use SetTexture or LoadTextures.");
         }

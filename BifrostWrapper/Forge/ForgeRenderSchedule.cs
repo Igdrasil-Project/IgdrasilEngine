@@ -43,6 +43,7 @@ public sealed class ForgeRenderSchedule
             if (item.Objects.Count == 0 && item.Pipeline.Plan.Passes.Any(pass => (pass.Execution?.Draw ?? ShaderPassDrawMode.Scene) == ShaderPassDrawMode.Scene))
                 throw new InvalidOperationException($"Scene invocation '{item.Key}' requires objects.");
             item.Pipeline.Prepare(width,height,item.Targets);
+            item.Pipeline.PrepareAttachmentFallbacks(frame);
         }
         var plan = new ForgeRenderSchedulePlan(_submissions.Select(item => KeyValuePair.Create(item.Key,item.Pipeline.Plan)),
             ForgeRenderResourceDependencies.Build(_submissions));

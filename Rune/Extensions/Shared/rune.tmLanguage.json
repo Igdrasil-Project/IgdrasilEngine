@@ -58,6 +58,51 @@
       }
     },
     {
+      "match": "\\b(InputTexture)\\s\u002B([A-Za-z_]\\w*)\\s\u002B(\u0022[^\u0022]*\u0022)\\s\u002B([A-Za-z_]\\w*|[0-9]\u002B)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.resource.rune"
+        },
+        "2": {
+          "name": "variable.other.property.rune"
+        },
+        "3": {
+          "name": "variable.other.resource.rune"
+        },
+        "4": {
+          "name": "variable.other.attachment.rune"
+        }
+      }
+    },
+    {
+      "match": "(\\[)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.attribute.rune"
+        },
+        "2": {
+          "name": "entity.other.attribute-name.rune"
+        }
+      }
+    },
+    {
+      "match": "\\b(InputTexture)\\s\u002B([A-Za-z_]\\w*)\\s\u002B(\u0022[^\u0022]*\u0022)\\s\u002B([A-Za-z_]\\w*|[0-9]\u002B)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.resource.rune"
+        },
+        "2": {
+          "name": "variable.other.property.rune"
+        },
+        "3": {
+          "name": "variable.other.resource.rune"
+        },
+        "4": {
+          "name": "variable.other.attachment.rune"
+        }
+      }
+    },
+    {
       "match": "\\b(Target|InputColor|InputDepth|InputIds|After)\\s\u002B(\u0022[^\u0022]*\u0022)",
       "captures": {
         "1": {
@@ -84,11 +129,11 @@
       "name": "storage.type.rune"
     },
     {
-      "match": "\\b(?:ColorAttachments|DepthBoundsTest|RenderTarget|ColorFormats|StencilStore|ClearStencil|DepthCompare|DepthTexture|DepthFormat|OutputColor|StencilLoad|DepthBounds|StencilTest|Properties|InputColor|InputDepth|ColorStore|DepthStore|ClearDepth|DepthWrite|transpose|ColorLoad|DepthLoad|DepthTest|WriteMask|DepthFail|Bindings|External|InputIds|Dispatch|Fragment|Geometry|ReadMask|Property|Samples|Storage|Threads|Stencil|Compute|Compare|Shader|Target|Vertex|Engine|Scale|Scope|After|Order|Front|Pass|Size|Draw|Back|Fail|Ref)\\b",
+      "match": "\\b(?:ColorAttachments|ColorAttachment|DepthBoundsTest|RenderTarget|ColorFormats|InputTexture|StencilStore|ClearStencil|DepthCompare|DepthTexture|DepthFormat|OutputColor|StencilLoad|DepthBounds|StencilTest|Properties|ColorNames|InputColor|InputDepth|ColorStore|DepthStore|ClearDepth|DepthWrite|transpose|ColorLoad|DepthLoad|DepthTest|WriteMask|DepthFail|Optional|Bindings|External|InputIds|Dispatch|Fragment|Geometry|ReadMask|Property|Sampler|Samples|Storage|Threads|Stencil|Compute|Compare|Shader|Target|Vertex|Engine|Scale|Scope|After|Order|Front|UInt|Pass|Size|Draw|Back|Fail|Ref)\\b",
       "name": "keyword.control.rune"
     },
     {
-      "match": "(?i)\\b(?:Depth32FloatStencil8|Depth24Stencil8|GreaterOrEqual|IncrementClamp|DecrementClamp|GeometryBatch|IncrementWrap|DecrementWrap|Depth32Float|LessOrEqual|Rgba16Float|Rgba32Float|Fullscreen|Rgba32Uint|Automatic|Rgba8Srgb|NotEqual|Rg32Uint|DontCare|Viewport|Compute|Greater|Replace|R32Uint|Object|Camera|Always|Invert|Scene|Never|Equal|Rgba8|Clear|Store|false|Less|Keep|Zero|None|Load|Auto|true|Off|On|16|32|64|1|2|4|8)\\b",
+      "match": "(?i)\\b(?:Depth32FloatStencil8|Depth24Stencil8|GreaterOrEqual|IncrementClamp|DecrementClamp|MirroredRepeat|GeometryBatch|IncrementWrap|DecrementWrap|ClampToBorder|Depth32Float|LessOrEqual|Rgba16Float|Rgba32Float|ClampToEdge|Fullscreen|Rgba32Uint|Automatic|Rgba8Srgb|NotEqual|Rg32Uint|DontCare|Viewport|Compute|Greater|Replace|R32Uint|Nearest|Object|Camera|Always|Invert|Linear|Repeat|Scene|Never|Equal|Rgba8|Clear|Store|false|Less|Keep|Zero|None|Load|Auto|true|Off|On|16|32|64|1|2|4|8)\\b",
       "name": "constant.language.rune"
     },
     {

@@ -133,9 +133,10 @@ targets имеют Samples 1 и масштабируются RenderScale. DepthF
 проверяются; несовместимые импорты не преобразуются молча.
 
 Локальные targets имеют собственные scale, формат, MRT/MSAA/storage по обычным
-правилам Forge. Финальный Output — один совместимый цветовой attachment. Для
-пользовательских исходных geometry MRT/MSAA используй самостоятельный
-ForgeRenderSchedule с explicit bindings: camera path не создаёт G-buffer.
+правилам Forge. Финальный Output — один совместимый цветовой attachment. Для geometry MRT у камеры доступны opt-in SceneAttachments и named/optional
+InputTexture: [контракт attachments](../attachments/). MSAA layouts доступны
+через standalone ForgeRenderSchedule с explicit bindings. Camera не создаёт
+обязательный G-buffer.
 
 Ping-pong картинки переиспользуются при неизменных размере/формате/контексте,
 при resize заменяются. Native snapshots удерживают ресурсы до завершения frame

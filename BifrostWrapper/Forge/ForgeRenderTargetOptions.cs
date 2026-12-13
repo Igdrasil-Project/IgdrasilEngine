@@ -16,6 +16,11 @@ public sealed record ForgeRenderTargetOptions(uint Width, uint Height)
     /// <summary>Enables compute writes to linear, single-sample color attachments.</summary>
     public bool Storage { get; init; }
 
+    /// <summary>Optional complete, ordered attachment names scoped to this target.</summary>
+    public IReadOnlyList<string> ColorNames { get; init; } = Array.Empty<string>();
+    /// <summary>Resolves a target-local name or decimal output location.</summary>
+    public uint GetColorIndex(string attachment) => ForgeAttachmentNames.TryResolve(ColorNames,GetColorFormats().Length,attachment,out var index) ? index : throw new ArgumentException($"Unknown color attachment '{attachment}'.");
+
     internal ForgeRenderTargetColorFormat[] GetColorFormats() => ColorFormats?.ToArray()
         ?? (ColorFormat == ForgeRenderTargetColorFormat.None ? [] : [ColorFormat]);
 
@@ -25,6 +30,7 @@ public sealed record ForgeRenderTargetOptions(uint Width, uint Height)
         if (Width == 0 || Height == 0) throw new ArgumentOutOfRangeException(nameof(Width));
         if (!Enum.IsDefined(ColorFormat) || !Enum.IsDefined(DepthFormat)) throw new ArgumentOutOfRangeException(nameof(ColorFormat));
         var colors = GetColorFormats();
+        ForgeAttachmentNames.Validate(ColorNames,colors.Length);
         if (colors.Length > 8 || colors.Any(format => !Enum.IsDefined(format) || format == ForgeRenderTargetColorFormat.None))
             throw new ArgumentException("Color formats must contain at most eight valid, non-None attachments.", nameof(ColorFormats));
         if (Samples == 0 || Samples > 64 || (Samples & (Samples - 1)) != 0) throw new ArgumentOutOfRangeException(nameof(Samples));

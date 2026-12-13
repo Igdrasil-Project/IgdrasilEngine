@@ -94,4 +94,35 @@ public class PackerTests
             Assert.That(shader,Is.EqualTo(original),"Packing must preserve editable stages, Properties and Bindings.");
         }
     }
+    [Test]
+    public void PackingPreservesNamedAttachmentsOptionalRoutesSamplersAndColorOperations()
+    {
+        var assets = Path.Combine(_directory,"AttachmentAssets"); Directory.CreateDirectory(assets);
+        var original = RuneShaderDefinition.Parse(ForgeAttachmentTests.Source);
+        File.WriteAllText(Path.Combine(assets,"attachments.rune"),original.ToString());
+        var path = new ProjectAssetPackager().Pack(new AssetPackRequest
+        { AssetDirectory=assets,OutputDirectory=_directory,RootBundleName="attachments.bin" });
+        var bundle = new AssetBundleBinarySerializer().Deserialize(File.ReadAllBytes(path))!;
+        var shader = bundle.Guids.Select(id=>bundle.Deserialize(id)).OfType<RuneShaderDefinition>().Single();
+        Assert.That(shader,Is.EqualTo(original));
+        Assert.That(shader.RenderTargets[0].GetColorIndex("Normal"),Is.EqualTo(1));
+        Assert.That(new ForgeRenderPipelinePlan(shader).Passes.Count,Is.EqualTo(1));
+    }
+
+    [Test]
+    public void PackingPreservesPropertyAttributeMetadataAndSourceSpans()
+    {
+        var assets=Path.Combine(_directory,"AttributeAssets"); Directory.CreateDirectory(assets);
+        var source=RunePropertyAttributeTests.Shader("[Range(0,1)] [DisplayName(\"Factor\")] [Tooltip(\"Surface factor\")]\nFloat Value=0.5\n[Enum(\"Opaque\",\"Transparent\")] Int Mode=0");
+        var original=RuneShaderDefinition.Parse(source);
+        File.WriteAllText(Path.Combine(assets,"attributes.rune"),source);
+        var path=new ProjectAssetPackager().Pack(new AssetPackRequest {AssetDirectory=assets,OutputDirectory=_directory,RootBundleName="attributes.bin"});
+        var bundle=new AssetBundleBinarySerializer().Deserialize(File.ReadAllBytes(path))!;
+        var loaded=bundle.Guids.Select(id=>bundle.Deserialize(id)).OfType<RuneShaderDefinition>().Single();
+        Assert.That(loaded,Is.EqualTo(original));
+        Assert.That(loaded.Properties[0].Metadata.DisplayName,Is.EqualTo("Factor"));
+        Assert.That(loaded.Properties[1].Metadata.ResolveEnum("Transparent"),Is.EqualTo(1));
+        Assert.That(loaded.Properties[0].Attributes[0].Arguments[1].Column,Is.EqualTo(original.Properties[0].Attributes[0].Arguments[1].Column));
+    }
+
 }

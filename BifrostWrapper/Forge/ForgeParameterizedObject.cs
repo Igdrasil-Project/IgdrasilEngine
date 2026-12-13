@@ -20,6 +20,10 @@ public abstract class ForgeParameterizedObject : ForgeObject
     public void SetInt(string name, int value) => Parameters.SetInt(name,value);
     /// <summary>Sets a UInt property.</summary>
     public void SetUInt(string name, uint value) => Parameters.SetUInt(name,value);
+    /// <summary>Sets an Int/UInt property by its textual Enum label.</summary>
+    /// <param name="name">Property identifier.</param>
+    /// <param name="label">Case-sensitive declared label.</param>
+    public void SetEnum(string name,string label) => Parameters.SetEnum(name,label);
     /// <summary>Sets a Bool property.</summary>
     public void SetBool(string name, bool value) => Parameters.SetBool(name,value);
     /// <summary>Sets a Vector2 property.</summary>

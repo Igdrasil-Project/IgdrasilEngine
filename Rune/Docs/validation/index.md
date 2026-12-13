@@ -5,6 +5,315 @@ category: Validation
 tags: [rune, tests, vscode, rider, linux, acceptance]
 ---
 
+## Версия 0.7.1: Enum label = value
+
+Проверено 2026-12-12. Explicit Enum entries используют `"Low" = 16`.
+Внутренняя последовательность label/value arguments, EnumOptions, SetEnum,
+serialized metadata и GPU layout сохранены. Старые comma pairs читаются для
+совместимости; ToEditable/ToString выводят assignment syntax. Auto-index и
+numeric-only Enum остаются прежними. Изменения подготовлены при помощи AI.
+
+| Проверка | Статус | Результат / лог в artifacts/ |
+| --- | --- | --- |
+| Точный пример Low=16, Medium=64, High=128, Ultra=256 / Steps=64 | PASS | Canonical output, resolve/set, editable round-trip, source column RHS |
+| Ошибочный lhs/rhs, пустой rhs, repeated '=', не-Enum attribute | PASS | Negative syntax cases |
+| Legacy source / binary metadata | PASS | Старый source canonicalizes to '='; raw/compiled bundle regressions |
+| Completion / signature help | PASS | Numeric RHS templates, '=' after label, assigned signature; автоматические/numeric формы сохранены |
+| Rune solution | PASS | Exit 0; 164/164 (Syntax 104, Compiler 24, LSP 36), 0 skipped; rune-enum-assignment-tests.log |
+| Runtime/packer/GPU selection | PASS | Exit 0; 77/77, 0 skipped; rune-enum-assignment-runtime.log |
+| Настоящий VS Code | PASS | Exit 0; assigned signature assertion и existing editor checks; rune-enum-assignment-vscode.log |
+| Настоящий Rider | PASS | Exit 0; assigned signature assertion и existing editor checks; rune-enum-assignment-rider.log |
+| TextMate grammar | PASS | Exit 0; существующий assignment scope поддерживает '=' |
+| VSIX / Rider/TextMate packaging | PASS | 0.7.1; rune-enum-assignment-vsix-package.log, rider.log |
+| Windows/Linux self-contained server builds | PASS | Exit 0; rune-enum-assignment-server-win.log, server-linux.log |
+| Package DLL integrity | PASS | Совпали server, syntax, semantics, BifrostWrapper; rune-enum-assignment-package-verification.log |
+| Linux runtime повтор этой версии | NOT EXECUTED | Сборки выполнены; запуск через ранее не отвечающий WSL не заявляется |
+
+Команды прежние, с финальными manifests 0.7.1:
+
+~~~powershell
+dotnet test Rune/Rune.sln -c Release --no-restore -m:1
+dotnet test IgdrasilProjectTests/IgdrasilProjectTests.csproj -c Release --no-restore --filter 'FullyQualifiedName~RunePropertyAttributeTests|FullyQualifiedName~ForgePropertiesTests|FullyQualifiedName~PackerTests|FullyQualifiedName~ForgePropertiesIntegrationTests'
+dotnet run --project Rune/Tools/Rune.CLI -c Release --no-restore -- generate-grammar Rune/Extensions/Shared
+dotnet publish Rune/Rune.LanguageServer -c Release --no-restore --self-contained false -o Rune/Extensions/VSCode/server
+# Extensions/VSCode: npm.cmd run prepare-shared; node test/grammar.cjs; node test/run.cjs; npm.cmd run package
+Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerPath $env:IGDRASIL_TEST_SLANGC -TimeoutSeconds 160
+dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/language-server-win-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/language-server-linux-x64
+~~~
+
+Tests использовали те же pinned Slang/clang-format paths и env, что описаны в
+0.7.0 ниже. Existing compiler/deprecated SDK и VS Code host warnings не подавлялись.
+Сумма selections не является числом уникальных tests; полный repository-wide suite
+не запускался. [Точный синтаксис и migration](../attributes/).
+## Версия 0.7.0: текстовые Enum и SetEnum
+
+Проверено 2026-12-12. Реестр и validator общие для Rune parser/compiler, Forge
+parameters и обоих IDE. Generic attribute grammar не изменялась. Код и документация
+обновлены при помощи AI; production shaders и Git history/diffs не затрагивались.
+
+| Критерий | Статус | Свидетельство |
+| --- | --- | --- |
+| Automatic label indices 0..N-1 | PASS | Int/UInt; editable и raw binary bundle round-trip |
+| Explicit label/value pairs | PASS | Sparse и negative Int, UInt max 4294967295, Int min -2147483648 |
+| Numeric Enum backward compatibility | PASS | Float numeric membership и существующие scalar validation tests |
+| SetEnum по property/label | PASS | ForgeParameters и material/compute facade; typed setters остаются доступны |
+| Validation | PASS | Duplicate labels/IDs, пустые labels, mixed forms, incomplete pairs, booleans, fractional/overflow IDs, incompatible property types, invalid defaults и constraints |
+| Atomic rejection | PASS | Unknown/case-mismatched labels сохраняют прежние bytes; unknown property rejected |
+| Metadata | PASS | Immutable EnumOptions(Label,Value), прежний EnumValues, ResolveEnum; source literal arguments сохранены |
+| Compilation / serialization | PASS | Compiled bundle explicit IDs и raw bundle automatic IDs; restored parameters.SetEnum |
+| Graphics / compute / precompiled pipeline | PASS | Новый реальный GPU scenario с Int/UInt textual enums; pixel readback и existing parameter snapshots |
+| VS Code hints | PASS | Настоящий extension host: default numeric value 4 с detail Transparent, три Enum signatures |
+| Rider hints | PASS | Настоящий IDE: те же value/detail и signatures через общий server |
+| Shared grammar | PASS | Регенерация и TextMate boundary tests exit 0; strings/numbers используют существующие scopes |
+| Package integrity | PASS | Актуальные server, Syntax, Semantics и BifrostWrapper hashes совпали в VSIX и Rider ZIP |
+| Windows/Linux server builds | PASS | Self-contained publish exit 0 для обоих RID |
+| Linux runtime | NOT EXECUTED | WSL /bin/true не ответил за 5 s; остановлен только свой frontend, без глобального restart |
+
+Фактические результаты (exit 0):
+
+| Запуск | Результат | Лог в artifacts/ |
+| --- | --- | --- |
+| Rune/Rune.sln Release -m:1 | 155/155: Syntax 95, Compiler 24, LanguageServer 36; 0 skipped | rune-enum-tests.log |
+| Обычный IgdrasilProjectTests, selected metadata/packer/GPU | 68/68, 0 skipped; все исходники проекта компилируются | rune-enum-runtime.log |
+| VS Code editor и VSIX packaging | Все assertions; package 0.7.0 | rune-enum-vscode.log, rune-enum-vsix-package.log |
+| Rider editor и packaging | Все assertions; plugin/TextMate 0.7.0 | rune-enum-rider.log |
+| Bundled server publish | PASS | rune-enum-publish.log |
+| win-x64 / linux-x64 publish | PASS | rune-enum-server-win.log, rune-enum-server-linux.log |
+| Assembly SHA verification | PASS | rune-enum-package-verification.log |
+
+Вызовы:
+
+~~~powershell
+$env:IGDRASIL_TEST_SLANGC = (Resolve-Path 'artifacts/rune-auto-cache-win/slang-2026.23-win-x64-9fce5e31cc45/bin/slangc.exe').Path
+$env:RUNE_TEST_CLANG_FORMAT = (Resolve-Path 'artifacts/rune-auto-cache-win/clang-format-21.1.7-win-x64-58ec6d955f1e/clang_format/data/bin/clang-format.exe').Path
+dotnet test Rune/Rune.sln -c Release --no-restore -m:1
+dotnet test IgdrasilProjectTests/IgdrasilProjectTests.csproj -c Release --no-restore --filter 'FullyQualifiedName~RunePropertyAttributeTests|FullyQualifiedName~ForgePropertiesTests|FullyQualifiedName~PackerTests|FullyQualifiedName~ForgePropertiesIntegrationTests'
+dotnet run --project Rune/Tools/Rune.CLI -c Release --no-restore -- generate-grammar Rune/Extensions/Shared
+dotnet publish Rune/Rune.LanguageServer -c Release --no-restore --self-contained false -o Rune/Extensions/VSCode/server
+$env:RUNE_TEST_SLANGC = $env:IGDRASIL_TEST_SLANGC
+Push-Location Rune/Extensions/VSCode
+npm.cmd run prepare-shared
+node test/grammar.cjs
+node test/run.cjs
+npm.cmd run package
+Pop-Location
+Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerPath $env:IGDRASIL_TEST_SLANGC -TimeoutSeconds 160
+dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/language-server-win-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/language-server-linux-x64
+~~~
+
+Остались existing compiler/deprecated SDK notices и посторонние VS Code host MCP
+warnings. Это не skips/failures Rune. Полный repository-wide suite — NOT EXECUTED.
+155 и 68 — разные selections с частично linked canonical tests; они не суммируются
+как уникальные cases. Native Bifrost ABI/layout не менялись: labels разрешаются на CPU.
+
+| Package | SHA256 |
+| --- | --- |
+| igdrasil-rune-0.7.0.vsix | D2D58526E535796BB5FE20DBF59A92935144D70DA313503CB1E618A7A1A64D1B |
+| rune-rider-0.7.0.zip | AC1D7511665505FCF0A8E98A315DA2DB41CF924CC4E4745BDE7F590F8E614D8E |
+
+[Синтаксис, API, стабильность ID и ограничения hints](../attributes/).
+## Версия 0.6.0: Property Attributes
+
+Проверено 2026-12-12 на финальных исходниках. Current working tree принят как
+источник истины; Git history/diffs и production Lit/SSR/SSCS shaders не менялись.
+Старый четырёхаргументный constructor ShaderPropertyDefinition сохранён.
+
+| Критерий | Статус | Проверка |
+| --- | --- | --- |
+| Generic attributes без arguments / positional literals / несколько attributes | PASS | Общий Rune parser; numbers, JSON strings и boolean literals различаются до semantic validation |
+| Совместимость старых Properties | PASS | Existing syntax/compiler/render regressions; старый constructor ABI сохранён |
+| Общие категории и registry | PASS | Constraint, Policy, Presentation, Resource, Documentation; 22 initial descriptors |
+| Range / Min / Max / NonZero / Finite / Enum / PowerOfTwo | PASS | Metadata validation, invalid defaults, conflicts и typed setters |
+| Явный Clamp | PASS | Range correction; Enum/PowerOfTwo/NonZero не обходятся |
+| DisplayName / Tooltip / Group / Color / HDR / Step / Logarithmic / Hidden / ReadOnly / Unit | PASS | Shared immutable metadata, type compatibility и editor hints без shader transformations |
+| SRGB / Linear / NormalMap / NoMipmaps | PASS | Static conflicts, actual resource format и mip-count contract; incompatible live texture assignment rejected |
+| Unknown / duplicate / bad count/type / invalid logarithmic bounds | PASS | Canonical negative cases и source diagnostics |
+| Runtime setters и атомарность | PASS | Numeric vector целиком проверяется до записи; failed texture assignment сохраняет retained handle/version |
+| Instance/default/deserialized validation | PASS | ForgeParameterLayout/default initialization; restored compiled shader schema повторно проверяется до material creation/upload |
+| Неизменяемый metadata API | PASS | Read-only attribute/argument/Enum collections, computed constraints и presentation/resource queries |
+| Parse / compilation / cache model / serialization preservation | PASS | Editable round-trip, recording compiler requests, real binary asset bundles, raw/compiled definitions; existing cache/lowering path сохранён |
+| Shader instructions / bindings / layout | PASS | Metadata не эмитится в shader code; те же uniform slots/texture slots, ByteSize, existing graphics/compute snapshots regression |
+| Векторы | PASS | Component-wise numeric constraints; atomic rejection подтверждён byte snapshot |
+| LSP attributes | PASS | Names/arguments completion, associated property type filtering, signatures, hover, precise attribute/argument spans |
+| Общая TextMate grammar | PASS | [Name] scopes и существующие Rune/Slang boundaries; grammar tests exit 0 |
+| Production shader preservation | PASS | Менялись только tooling/test examples; численные Lit/SSR/SSCS implementations не затрагивались |
+
+[Синтаксис и публичный API атрибутов](../attributes/).
+Матрицы и тесты не заявляют Double uniform support: Double metadata существует,
+но Forge backend по-прежнему явно отклоняет этот uniform type. Numeric matrix
+constraints не введены. NoMipmaps использует реальный текущий Forge contract:
+все публично создаваемые sampled images/views single-mip.
+
+## Версия 0.6.0: Full Embedded Slang IntelliSense
+
+Используются реальные slangc/slangd из одного pinned Slang 2026.23 package.
+`slangc -version` фактически вернул 2026.23; initialize slangd — serverInfo 1.8.
+Это разные версии compiler release и language-server implementation. Capabilities:
+artifacts/rune-slangd-capabilities.json. Версия compiler:
+artifacts/rune-attributes-compiler-version.log.
+
+| Критерий / acceptance case | Статус | Проверка |
+| --- | --- | --- |
+| Official language server, без independent Slang analyzer | PASS | Реальный slangd stdio; existing compiler-definition identity adapter для local references/rename |
+| Actual Rune lowering / generated properties, textures, bindings, built-ins | PASS | SlangProjection использует RuneSemanticToSlangLowerer, UseForgeParameters и current pass/stage |
+| Context/local completion | PASS | Native items с data/resolve, localValue в scope |
+| SurfaceData / structure members | PASS | Native normal/roughness completion и SurfaceData type hover |
+| RuneLightData / RuneLights | PASS | Native engine struct/buffer и color member |
+| Material texture methods | PASS | Native Albedo.Sample completion |
+| Intrinsics | PASS | Native sin completion, не keyword substitution |
+| User functions / parameters / overloads | PASS | Native evaluate signatures (>=2), amount parameter, helper resolution |
+| Hover documentation | PASS | Authored /// Evaluate a surface response из slangd, actual type information |
+| Imported modules | PASS | Local .slang file: completion, external definition; external rename не выдаёт edits |
+| Stage-specific Rune built-ins | PASS | Compute RuneOutput/RuneStore; RuneOutput отсутствует в fragment translation unit |
+| Go to definition / references / rename | PASS | Existing locals/functions, shadowing и overload identity regression; разные stages независимы |
+| Semantic diagnostics до runtime compilation | PASS | slangDiagnostics=false: undefined identifier, incompatible struct-to-float и syntax error приходят из slangd |
+| Semantic highlighting | PASS | Native legend translation, generated spans excluded, UTF-16 ranges, non-overlapping data; actual VS Code/Rider requests |
+| Unsaved document edits / versions | PASS | Stable virtual URI, explicit incremental replacement range, increasing native version |
+| Незакрытый/ошибочный source, включая EOF | PASS | Real member completion в незакрытом stage, не offline keyword fallback |
+| Bidirectional mappings | PASS | Native diagnostics/definitions/tokens mapped; Rune-envelope newline edit с тем же absolute stage offset даёт новую правильную строку |
+| Completion edits / stale resolve protection | PASS | Mapped native responses; old sourceHash rejects completion resolve; generated-range edits filtered |
+| Generated declarations protected | PASS | Native generated/external targets не записываются mapped rename; authored property changes проходят Rune index |
+| Cancellation и obsolete snapshots | PASS | Existing cancel/recovery и ordered shutdown cases, versioned workspace edits |
+| Diagnostic dedup / clear after correction | PASS | Ошибка остаётся после unrelated edit и исчезает после исправления; fast и native publications проверены |
+| Shared VS Code / Rider implementation | PASS | Оба actual editor tests с тем же server/semantics assemblies |
+| Headless | PASS | LSP/standalone tests не создают context/window; native Bifrost.dll отсутствует в IDE server bundles |
+
+Ограничения проверены и документированы: native slangd не объявляет references/rename
+providers; stage-local adapter использует его definition identities. Workspace-wide
+Slang rename, preprocessing-aware edits, prototype linking и external/generated
+writes не заявляются. Imported modules проверены на local/shared filesystem;
+unsaved overlays внешних modules отсутствуют. Auto-import edits в generated preamble
+не применяются. Geometry-specific Rune runtime lowering отдельно не проверялся;
+проверены Vertex/Fragment/Compute. Theme colors и другие версии slangd — NOT EXECUTED.
+
+## Версия 0.6.0: фактические сборки и проверки
+
+| Запуск | Exit code | Результат / лог в artifacts/ |
+| --- | --- | --- |
+| Rune solution build/test, Release, без source exclusions | 0 | 138/138: Syntax 78, Compiler 24, LanguageServer 36; 0 skipped; rune-attributes-intellisense-final.log |
+| Обычный IgdrasilProjectTests build + metadata/packer/GPU selection | 0 | 50/50, 0 skipped; rune-attributes-runtime-final.log |
+| Real resource validation / existing graphics+compute properties | 0 | В составе предыдущих 50, два GPU cases; также rune-attributes-gpu.log |
+| Official Slang context + documentation | 0 | rune-slangd-context-completion.log |
+| Unclosed stage/EOF completion | 0 | 2/2; rune-slangd-incomplete.log |
+| Native diagnostic persistence/clear | 0 | rune-slangd-diagnostic-persistence.log |
+| Envelope-only mapping refresh | 0 | rune-slangd-envelope-mapping.log |
+| VS Code actual editor | 0 | ATTRIBUTE_CONTRACT, SLANG_SEMANTIC_TOKENS и existing editor checks; rune-attributes-vscode-final.log |
+| Rider actual editor | 0 | Type-aware attributes/signatures, native semantic data и existing operations; rune-attributes-rider-final.log |
+| Shared TextMate grammar | 0 | TEXTMATE_RUNE_SLANG_BOUNDARIES_OK |
+| Framework-dependent bundled server publish | 0 | rune-attributes-publish.log |
+| Self-contained Windows x64 publish + full native IntelliSense test | 0 | rune-attributes-server-win.log, rune-attributes-standalone-win.log (1/1) |
+| Self-contained Linux x64 publish | 0 | rune-attributes-server-linux.log |
+| Linux runtime | NOT EXECUTED | WSL Debian probe /bin/true не ответил за 5 s; остановлен только свой frontend, WSL не перезапускался |
+| VSIX / Rider / TextMate packaging | 0 | 0.6.0 artifacts; rune-attributes-vsix-package.log, rider-final.log |
+| Package assembly integrity | 0 | Rune.LanguageServer, Syntax, Semantics, BifrostWrapper SHA совпадают в обоих пакетах; rune-attributes-package-verification.log |
+
+Final tests прошли без source-file exclusions и без Ignore/skip для новых cases.
+Полный repository-wide suite — NOT EXECUTED: запускались указанные целевые наборы.
+138 и 50 — разные test selections с частично linked canonical tests; это не
+заявление о 188 уникальных тестах. MSBuild сохраняет existing compiler warnings;
+Rider сообщает deprecated SDK API notice. VS Code host пишет свои MCP marketplace
+warnings; Rune assertions и exit codes успешны, overlapping-token warnings в
+финальном логе отсутствуют. Первые диагностические прогоны выявили URI normalization,
+configuration refresh, range-less didChange и native dedup issues; финальные
+регрессии покрывают исправления, ранние red logs не выдаются за pass.
+
+Команды, выполненные из корня репозитория:
+
+~~~powershell
+$env:IGDRASIL_TEST_SLANGC = (Resolve-Path 'artifacts/rune-auto-cache-win/slang-2026.23-win-x64-9fce5e31cc45/bin/slangc.exe').Path
+$env:RUNE_TEST_CLANG_FORMAT = (Resolve-Path 'artifacts/rune-auto-cache-win/clang-format-21.1.7-win-x64-58ec6d955f1e/clang_format/data/bin/clang-format.exe').Path
+dotnet test Rune/Rune.sln -c Release --no-restore -m:1
+dotnet test IgdrasilProjectTests/IgdrasilProjectTests.csproj -c Release --no-restore --filter 'FullyQualifiedName~RunePropertyAttributeTests|FullyQualifiedName~ForgePropertiesTests|FullyQualifiedName~PackerTests|FullyQualifiedName~ForgePropertiesIntegrationTests'
+dotnet run --project Rune/Tools/Rune.CLI -c Release --no-restore -- generate-grammar Rune/Extensions/Shared
+dotnet publish Rune/Rune.LanguageServer -c Release --no-restore --self-contained false -o Rune/Extensions/VSCode/server
+$env:RUNE_TEST_SLANGC = $env:IGDRASIL_TEST_SLANGC
+Push-Location Rune/Extensions/VSCode
+npm.cmd run prepare-shared
+node test/grammar.cjs
+node test/run.cjs
+npm.cmd run package
+Pop-Location
+Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerPath $env:IGDRASIL_TEST_SLANGC -TimeoutSeconds 160
+dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/language-server-win-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/language-server-linux-x64
+~~~
+
+Standalone Windows проверялся FullIntelliSenseUsesRealStructLightsTexturesLocalsIntrinsicsAndOverloads
+при RUNE_TEST_SERVER_COMMAND, указывающем на published Rune.LanguageServer.exe.
+
+| Артефакт в artifacts/rune | SHA256 |
+| --- | --- |
+| igdrasil-rune-0.6.0.vsix | 65F049278CA91D90C0FF0B0D123F1F9783E96C30D6FE1E36363CAED87C942C24 |
+| rune-rider-0.6.0.zip | 9C010F5FE6623FA2F5CB735D76D2DC5F1DBBE71929122356B262F3C0176C21C0 |
+| rune-textmate-0.6.0.zip | F00D1963C1A431F64738DD3E17C604C722F7E10D07427E79B409C639DD802E11 |
+
+[Property Attributes](../attributes/) · [Embedded Slang contracts и ограничения](../slang/).
+Код и документация обновлены при помощи AI.
+## Версия 0.5.0: generalized attachment contracts
+
+Проверено 2026-12-12. Плагины используют один Rune server с актуальным BifrostWrapper.
+Новые canonical tests находятся в IgdrasilProjectTests/Tests/Unit/RuneAttachmentToolingTests.cs
+и связаны с Rune.Syntax.Tests, без отдельной копии реализации.
+
+| Критерий | Статус | Свидетельство |
+| --- | --- | --- |
+| ColorNames / InputTexture / Optional / Sampler / ColorAttachment / UInt | PASS | Общая vocabulary, hover и сгенерированная grammar обеих IDE |
+| Completion аргументов незавершённых деклараций | PASS | Texture properties, targets, target-local names/indices, Bool flags, enums load/store/filter/address; 10 новых cases |
+| Definition / references / scoped rename | PASS | ColorNames ↔ InputTexture; одинаковое имя другого target не меняется; property/flag/target references также учитываются |
+| Runtime contract diagnostics | PASS | Используются shared parser и ForgeRenderPipelinePlan; missing required attachment, неверный property/flag type, duplicate names |
+| Rune suite | PASS | 50 syntax/navigation + 24 compiler + 24 LSP = 98/98, 0 skipped; exit 0; artifacts/rune-contract-tests-final.log |
+| VS Code actual editor | PASS | Применён scoped rename, completion/hover/definition/references, existing embedded Slang regression; exit 0; artifacts/rune-contract-vscode.log |
+| Rider actual editor | PASS | Настоящий editor и общий server; applied scoped rename, новые и existing Slang операции; exit 0; artifacts/rune-contract-rider.log |
+| TextMate scopes | PASS | resource/property/attachment captures, new keywords и enum values; node test/grammar.cjs exit 0 |
+| Bundled server и contracts | PASS | SHA256 Rune.LanguageServer, Rune.Syntax, Rune.Semantics, BifrostWrapper совпадают в VSIX и Rider ZIP; artifacts/rune-contract-package-verification.log |
+| Self-contained Windows x64 | PASS | Publish exit 0; реальный stdio LSP test 1/1 exit 0; artifacts/rune-contract-server-win.log и rune-contract-standalone-win-test.log |
+| Self-contained Linux x64 build | PASS | Publish exit 0; artifacts/rune-contract-server-linux.log |
+| Linux runtime повтор этой версии | BLOCKED | WSL Debian не отвечает даже на /bin/true; task-owned probe остановлен через 5 s; глобальный WSL не перезапускался |
+| Installable packages | PASS | VSIX, Rider ZIP и TextMate ZIP 0.5.0; packaging exit 0 |
+
+Первый параллельный suite запуск попал в существующий односекундный timeout
+process fixture; повтор -m:1 прошёл полностью, timeout теста не менялся.
+Лог первой попытки сохранён в artifacts/rune-contract-tests.log.
+VS Code пишет дополнительные MCP marketplace warnings своего host, они не
+относятся к Rune; все Rune assertions и extension host exit code успешны.
+Rider test-only Java fixture имеет existing deprecated API compilation notice.
+
+Команды из корня репозитория (Windows PowerShell):
+
+~~~powershell
+$env:IGDRASIL_TEST_SLANGC = (Resolve-Path 'artifacts/rune-auto-cache-win/slang-2026.23-win-x64-9fce5e31cc45/bin/slangc.exe').Path
+$env:RUNE_TEST_CLANG_FORMAT = (Resolve-Path 'artifacts/rune-auto-cache-win/clang-format-21.1.7-win-x64-58ec6d955f1e/clang_format/data/bin/clang-format.exe').Path
+dotnet test Rune/Rune.sln -c Release --no-restore -m:1
+dotnet run --project Rune/Tools/Rune.CLI -c Release --no-restore -- generate-grammar Rune/Extensions/Shared
+dotnet publish Rune/Rune.LanguageServer -c Release --self-contained false -o Rune/Extensions/VSCode/server
+$env:RUNE_TEST_SLANGC = $env:IGDRASIL_TEST_SLANGC
+Push-Location Rune/Extensions/VSCode
+npm.cmd run prepare-shared
+node test/grammar.cjs
+node test/run.cjs
+npm.cmd run package
+Pop-Location
+Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerPath $env:IGDRASIL_TEST_SLANGC -TimeoutSeconds 160
+Rune/Extensions/Rider/build.ps1 -RiderHome D:/JetBrains/Rider
+dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/language-server-win-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/language-server-linux-x64
+~~~
+
+Self-contained Windows проверялся canonical RealStdioServerSupportsUnsavedEditsMappedErrorsFeaturesAndOrderedShutdown
+с RUNE_TEST_SERVER_COMMAND, указывающим на опубликованный Rune.LanguageServer.exe.
+
+SHA256 installable packages:
+
+| Артефакт в artifacts/rune | SHA256 |
+| --- | --- |
+| igdrasil-rune-0.5.0.vsix | 88BC84C13FD52ED8E421B39B3587F4CBAADB326AED7E9CD281A5DF67D6236231 |
+| rune-rider-0.5.0.zip | A9D7F0EB194AEB184B04442D70EEA93C312C3232AD470EC66B896FC3494097B3 |
+| rune-textmate-0.5.0.zip | 3EB0F8C4CFF6190AC5B84DE505578AFF34ADE0CCB0341EBCDF60C3953DEB65C9 |
+
+[Новые контракты и точный Rune/C# API](../../../BifrostWrapper/Docs/forge/attachments/).
+Код и документация обновлены при помощи AI.
 ## Версия 0.4.0: автоматические инструменты и подсказки
 
 Проверено 2026-12-12. Реальное исполнение native tools проверено на Windows x64
@@ -225,3 +534,8 @@ IDE/Slang версиями.
 от того, какой конкретно malformed source вызывает долгую работу. Descriptor
 collisions дают условное предупреждение; фактическая liveness и external runtime
 resources требуют контекста компилятора/движка. Подробнее: [ограничения](../diagnostics/).
+
+## Scroll 0.8.0
+
+[Формат, AssetManager, builder, LSP, IDE и матрица A–V](../scroll/validation/).
+

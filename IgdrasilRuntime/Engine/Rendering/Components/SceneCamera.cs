@@ -15,6 +15,10 @@ public sealed class SceneCamera : Component
     [SerializableField] public float RenderScale = 1;
     /// <summary>Linear format of renderer-owned scene/effect ping-pong targets: Rgba8, Rgba16Float or Rgba32Float. External imports must declare the same format.</summary>
     [SerializableField] public ForgeRenderTargetColorFormat SceneColorFormat = ForgeRenderTargetColorFormat.Rgba8;
+    /// <summary>Depth/stencil format of an explicitly allocated scene target.</summary>
+    [SerializableField] public ForgeRenderTargetDepthFormat SceneDepthFormat = ForgeRenderTargetDepthFormat.Depth32FloatStencil8;
+    /// <summary>Opt-in geometry MRT outputs after Color, in shader SV_Target order. Missing shader outputs are zero, including alpha/validity.</summary>
+    [SerializableField] public List<SceneColorAttachment> SceneAttachments = [];
     /// <summary>Whether the camera can be selected.</summary>
     [SerializableField] public bool IsActive = true;
     /// <summary>Highest priority wins; equal priorities retain traversal order.</summary>

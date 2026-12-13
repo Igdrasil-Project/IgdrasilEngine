@@ -15,6 +15,7 @@ internal sealed class SlangProjection
     internal RuneSourceText Source { get; }
     internal int PrefixLength { get; }
     internal IReadOnlyList<RuneToken> Tokens { get; }
+    internal int Version { get; set; } = 1;
 
     internal SlangProjection(RuneSyntaxResult syntax, RuneToken body, string path, bool includePreamble = true)
     {

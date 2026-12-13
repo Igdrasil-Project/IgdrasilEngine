@@ -26,6 +26,11 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
     /// <summary>Requires an explicitly supplied, non-owned target instead of allocating a pipeline-local image.</summary>
     [SerializableField] public bool External { get; init; }
 
+    /// <summary>Optional complete, ordered target-local names.</summary>
+    [SerializableField] public string[] ColorNames { get; init; } = [];
+    /// <summary>Resolves an attachment name or decimal output location.</summary>
+    public uint GetColorIndex(string name) => GetOptions(1,1).GetColorIndex(name);
+
     private ShaderRenderTargetDefinition() { }
 
     /// <summary>Creates a non-storage target using the original constructor contract.</summary>
@@ -71,13 +76,13 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
             throw new ArgumentException("Target sizing requires positive viewport/scale or a positive fixed width and height.");
         uint Dimension(uint value) => checked((uint)Math.Max(1, Math.Floor(value * (double)Scale)));
         var options = new ForgeRenderTargetOptions(Width == 0 ? Dimension(viewportWidth) : Width, Height == 0 ? Dimension(viewportHeight) : Height)
-        { ColorFormats = _colors.ToArray(), DepthFormat = DepthFormat, Samples = Samples, Storage = Storage };
+        { ColorNames = Array.AsReadOnly(ColorNames.ToArray()), ColorFormats = _colors.ToArray(), DepthFormat = DepthFormat, Samples = Samples, Storage = Storage };
         options.Validate(); return options;
     }
 
     /// <inheritdoc />
     public bool Equals(ShaderRenderTargetDefinition? other) => other is not null && Name == other.Name && Width == other.Width && Height == other.Height
-        && Scale == other.Scale && Storage == other.Storage && External == other.External && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors);
+        && Scale == other.Scale && Storage == other.Storage && External == other.External && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors) && ColorNames.SequenceEqual(other.ColorNames);
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ShaderRenderTargetDefinition other && Equals(other);
     /// <inheritdoc />
@@ -85,6 +90,7 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
     {
         var hash = new HashCode(); hash.Add(Name); hash.Add(Width); hash.Add(Height); hash.Add(Scale); hash.Add(DepthFormat); hash.Add(Samples);
         hash.Add(Storage); hash.Add(External);
+        foreach (var name in ColorNames) hash.Add(name);
         foreach (var color in _colors) hash.Add(color); return hash.ToHashCode();
     }
 }

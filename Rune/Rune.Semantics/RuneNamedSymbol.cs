@@ -7,8 +7,10 @@ public sealed class RuneNamedSymbol(string name, string category, RuneRange decl
 {
     /// <summary>Declared spelling, without string delimiters.</summary>
     public string Name { get; } = name;
-    /// <summary>Property, Alias, RenderTarget, Pass or Shader.</summary>
+    /// <summary>Property, Alias, Attachment, RenderTarget, Pass or Shader.</summary>
     public string Category { get; } = category;
+    /// <summary>Owning render target for an attachment; null for document-scoped symbols.</summary>
+    public string? Owner { get; internal set; }
     /// <summary>Editable name range.</summary>
     public RuneRange Declaration { get; } = declaration;
     /// <summary>References, excluding the declaration.</summary>

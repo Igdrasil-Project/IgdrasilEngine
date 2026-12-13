@@ -32,7 +32,10 @@ Rune server или IDE, чтобы клиент перечитал capabilities.
   обращения из inline shader stages.
 - Aliases в Bindings, включая Engine aliases: target после `->` и обращения
   во встроенном коде. Source встроенного Engine binding не переименовывается.
-- RenderTarget: объявление и `Target`, `InputColor`, `InputDepth`, `InputIds`.
+- RenderTarget: объявление и `Target`, `InputColor`, `InputDepth`, `InputIds`, `InputTexture`.
+- Имена attachments в `ColorNames`: объявление и named argument `InputTexture`.
+  Область имени — конкретный RenderTarget, поэтому `Normal` другого target не меняется.
+- Texture property и Bool availability property в `InputTexture … Optional …`.
 - Pass: имя и зависимости `After`.
 - Shader: само объявление имени.
 

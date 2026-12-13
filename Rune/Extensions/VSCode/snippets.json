@@ -1,4 +1,14 @@
 {
+  "Optional attachment input": {
+    "prefix": "rune-input-texture",
+    "body": ["InputTexture ${1:Normals} \"${2:Scene}\" ${3:Normal} Optional ${4:HasNormals} Sampler ${5:Nearest} ${6:ClampToEdge} ${7:ClampToEdge}"],
+    "description": "Route an existing Texture2D/UIntTexture2D property; declare the availability Bool in Properties."
+  },
+  "Per-color attachment operations": {
+    "prefix": "rune-color-attachment",
+    "body": ["ColorAttachment ${1:0} ${2:Clear} ${3:Store} ${4:0} ${5:0} ${6:0} ${7:0}"],
+    "description": "Ordered per-slot load/store/clear override. Declare every target color slot, starting at zero."
+  },
   "Fragment shader body": {
     "prefix": "rune-fragment",
     "body": ["Fragment = \"\"\"", "    float4 main(float2 uv : TEXCOORD0) : SV_Target", "    {", "        ${0:return float4(1,1,1,1);}", "    }", "\"\"\""],

@@ -124,10 +124,10 @@ public sealed partial class SceneRenderer : IDisposable
         var effects = snapshot.Camera!.PostProcessing.ToArray();
         ValidateEffects(effects);
         var target = output;
-        var hasEffects = effects.Any(effect => effect.Enabled);
+        var hasEffects = effects.Any(effect => effect.Enabled) || snapshot.Camera.SceneAttachments.Count > 0;
         if (hasEffects)
         {
-            PrepareTargets(frame.Context!,size.Item1,size.Item2,snapshot.Camera.RenderScale,snapshot.Camera.SceneColorFormat);
+            PrepareTargets(frame.Context!,size.Item1,size.Item2,snapshot.Camera.RenderScale,snapshot.Camera.SceneColorFormat,snapshot.Camera.SceneAttachments,snapshot.Camera.SceneDepthFormat);
             target = _sceneTargets!.Scene;
         }
         var schedule = new ForgeRenderSchedule { GeometryTarget = target };

@@ -87,6 +87,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         if (Plan.Passes.Any(pass => pass.Execution?.After is { } after && after.Contains('/') && !Plan.Passes.Any(item => item.Name == after)))
             throw new InvalidOperationException("Cross-pipeline dependencies require ForgeRenderSchedule.");
         Prepare(width,height,targets);
+        PrepareAttachmentFallbacks(frame);
         var started = false; var previousObjectId = frame.ObjectId; _executing = true;
         try
         {
@@ -105,6 +106,9 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     /// <returns>A caller-disposable texture; re-fetch after a viewport resize.</returns>
     public ForgeTexture GetColorTexture(string name, uint index = 0) { Check(); return _targets[name].GetColorTexture(index); }
 
+    /// <summary>Retains an attachment by its target-local name or decimal output location. Re-fetch after resize.</summary>
+    public ForgeTexture GetColorTexture(string target, string attachment) { Check(); return _targets[target].GetColorTexture(attachment); }
+
     /// <summary>Returns a separately owned depth/resolve texture.</summary>
     /// <param name="name">Declared target name, after the first Execute.</param>
     /// <returns>A caller-disposable texture; re-fetch after a viewport resize.</returns>
@@ -116,8 +120,14 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     /// <returns>Stored RGBA8 pixels.</returns>
     public byte[] ReadColorRgba8(string name, uint index = 0) { Check(); return _targets[name].ReadColorRgba8(index); }
 
+    /// <summary>Synchronously reads a named RGBA8 attachment after presentation.</summary>
+    public byte[] ReadColorRgba8(string target, string attachment) { Check(); return _targets[target].ReadColorRgba8(_targets[target].Options.GetColorIndex(attachment)); }
+
     /// <summary>Reads exact uint texels of a named integer attachment after presentation.</summary>
     public uint[] ReadColorUint32(string name, uint index = 0) { Check(); return _targets[name].ReadColorUint32(index); }
+
+    /// <summary>Synchronously reads exact unsigned components of a named attachment.</summary>
+    public uint[] ReadColorUint32(string target, string attachment) { Check(); return _targets[target].ReadColorUint32(_targets[target].Options.GetColorIndex(attachment)); }
 
     private void Resize(uint width, uint height, IReadOnlyDictionary<string,ForgeRenderTarget>? bindings)
     {
@@ -133,7 +143,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
             var expected = declaration.GetOptions(width,height); var actual = bound.Options;
             if (expected.Width != actual.Width || expected.Height != actual.Height || expected.Samples != actual.Samples ||
                 (expected.DepthFormat != ForgeRenderTargetDepthFormat.None && expected.DepthFormat != actual.DepthFormat) ||
-                (expected.Storage && !actual.Storage) || !expected.GetColorFormats().SequenceEqual(actual.GetColorFormats()))
+                (expected.Storage && !actual.Storage) || !CompatibleColors(declaration,expected,actual))
                 throw new ArgumentException($"External target '{declaration.Name}' has incompatible dimensions or attachments.");
         }
         if (_width == width && _height == height && imports.All(target => _targets.TryGetValue(target.Name,out var previous) && ReferenceEquals(previous,bindings![target.Name]))) return;
@@ -152,9 +162,9 @@ public sealed partial class ForgeRenderPipeline : IDisposable
             {
                 var execution = pass.Execution;
                 if (execution?.InputColor is not null && !colors.ContainsKey((execution.InputColor,execution.InputColorIndex)))
-                    colors.Add((execution.InputColor,execution.InputColorIndex),replacements[execution.InputColor].GetColorTexture(execution.InputColorIndex));
+                    colors.Add((execution.InputColor,execution.InputColorIndex),replacements[execution.InputColor].GetColorTexture(ImportedColorIndex(execution.InputColor,execution.InputColorIndex,replacements)));
                 if (execution?.InputIds is not null && !colors.ContainsKey((execution.InputIds,execution.InputIdsIndex)))
-                    colors.Add((execution.InputIds,execution.InputIdsIndex),replacements[execution.InputIds].GetColorTexture(execution.InputIdsIndex));
+                    colors.Add((execution.InputIds,execution.InputIdsIndex),replacements[execution.InputIds].GetColorTexture(ImportedColorIndex(execution.InputIds,execution.InputIdsIndex,replacements)));
                 if (execution?.InputDepth is not null && !depths.ContainsKey(execution.InputDepth))
                     depths.Add(execution.InputDepth,replacements[execution.InputDepth].GetDepthTexture());
             }
@@ -167,9 +177,24 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         ReleaseTargets(); _ownedTargets = owned; _targets = replacements; _colors = colors; _depths = depths; _width = width; _height = height;
     }
 
+    private bool CompatibleColors(ShaderRenderTargetDefinition declaration, ForgeRenderTargetOptions expected, ForgeRenderTargetOptions actual)
+    {
+        var formats = expected.GetColorFormats(); var bound = actual.GetColorFormats();
+        if (Plan.Passes.Any(pass => pass.Execution?.Target == declaration.Name))
+            return formats.SequenceEqual(bound) && (expected.ColorNames.Count == 0 || expected.ColorNames.SequenceEqual(actual.ColorNames));
+        for (var index = 0; index < formats.Length; index++)
+        {
+            var name = expected.ColorNames.Count == 0 ? index.ToString(System.Globalization.CultureInfo.InvariantCulture) : expected.ColorNames[index];
+            if (!ForgeAttachmentNames.TryResolve(actual.ColorNames,bound.Length,name,out var location)) throw new ArgumentException($"External target '{declaration.Name}' is missing required color attachment '{name}'. Configure the producer's ColorNames/ColorFormats.");
+            if (formats[index] != bound[location]) throw new ArgumentException($"External attachment '{declaration.Name}/{name}' requires {formats[index]}, received {bound[location]}.");
+        }
+        return true;
+    }
+
     private void Check() { _context.CheckUsable(); ObjectDisposedException.ThrowIf(_disposed,this); }
     private void ReleaseTargets()
     {
+        foreach (var sampled in _attachmentViews.Values) sampled.Dispose(); _attachmentViews.Clear();
         foreach (var texture in _colors.Values) texture.Dispose(); _colors.Clear();
         foreach (var texture in _depths.Values) texture.Dispose(); _depths.Clear();
         foreach (var target in _ownedTargets) target.Dispose(); _ownedTargets.Clear(); _targets.Clear();
@@ -181,6 +206,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         if (_executing) throw new InvalidOperationException("Cannot dispose a pipeline during its execution.");
         Parameters.Dispose(); ReleaseTargets(); foreach (var material in _materials.Values) material.Dispose(); _materials.Clear();
         foreach (var program in _computePrograms.Values) program.Dispose(); _computePrograms.Clear();
+        _zero?.Dispose(); _zeroUintTexture?.Dispose(); _zeroUint?.Dispose();
         _fullscreen?.Dispose(); _white?.Dispose(); _disposed = true;
     }
 }

@@ -1,0 +1,6 @@
+version: 1
+name: RoughCopper
+parent: Materials/Copper
+parameters:
+  Gain: 0.85
+  RoughnessIndex: W

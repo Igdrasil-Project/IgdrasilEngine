@@ -82,7 +82,7 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         }
         if (pass.Execution?.InputIds is not null)
         {
-            sourceBuilder.AppendLine("[[vk::binding(13, 0)]] Sampler2D<uint4> RuneIds;");
+            sourceBuilder.AppendLine("[[vk::binding(13, 0)]] [vk::image_format(\"unknown\")] Sampler2D<uint4> RuneIds;");
             sourceBuilder.AppendLine("uint2 RuneLoadIds(uint2 pixel) { return RuneIds.Load(int3(pixel, 0)).xy; }");
             sourceBuilder.AppendLine("uint2 RuneIdsSize() { uint w,h; RuneIds.GetDimensions(w,h); return uint2(w,h); }");
             sourceBuilder.AppendLine("float2 RuneIdsTexelSize() { return 1.0 / float2(RuneIdsSize()); }");

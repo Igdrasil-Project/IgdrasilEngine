@@ -51,7 +51,7 @@ npm.cmd run package
 Pop-Location
 ~~~
 
-Артефакт: artifacts/rune/igdrasil-rune-0.4.0.vsix. npm dependency versions
+Артефакт: artifacts/rune/igdrasil-rune-0.8.0.vsix. npm dependency versions
 зафиксированы package-lock.json. prepare-shared копирует единую grammar и все
 upstream notices/licenses. Third-party Slang grammar остаётся unmodified snapshot.
 Не редактируй generated copies в VSCode/syntaxes или Rider/build.
@@ -70,8 +70,8 @@ Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerP
 ~~~
 
 build.ps1 использует javac из целевого Rider SDK/JBR, проверенные LSP и TextMate
-APIs, публикует общий server и создаёт artifacts/rune/rune-rider-0.4.0.zip
-и rune-textmate-0.4.0.zip. Build platform для этих scripts — Windows PowerShell.
+APIs, публикует общий server и создаёт artifacts/rune/rune-rider-0.8.0.zip
+и rune-textmate-0.8.0.zip. Build platform для этих scripts — Windows PowerShell.
 Plugin targets Rider 262.*; новый IDE требует отдельной API/compatibility проверки.
 
 test-ide.ps1 разворачивает release ZIP в изолированный profile и отдельный
@@ -87,8 +87,8 @@ Onboarding/promo dialogs отключаются только в этих disposa
 ## Self-contained и Linux
 
 ~~~powershell
-dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/server-win-x64
-dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/server-linux-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r win-x64 --self-contained true -o artifacts/rune/language-server-win-x64
+dotnet publish Rune/Rune.LanguageServer -c Release -r linux-x64 --self-contained true -o artifacts/rune/language-server-linux-x64
 ~~~
 
 Укажи полученный executable в serverPath; при self-contained launch dotnet host
@@ -109,3 +109,4 @@ Framework-dependent Linux server также проверен через WSL об
 Completion derives generated names from the real lowerer; отдельные IDE списки
 Rune built-ins обновлять не нужно. Форматы сообщений LSP основаны на
 [LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
+

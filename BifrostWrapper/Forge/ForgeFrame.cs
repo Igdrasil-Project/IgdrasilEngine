@@ -7,6 +7,7 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 /// <summary>An acquired native frame. Use a using scope to cancel automatically if it is not presented.</summary>
 public sealed class ForgeFrame : ForgeObject
 {
+    private FVector4 _clearColor = new ForgeView().ClearColor;
     internal ForgeFrame(ulong handle, ForgeContext context, bool gpuProfilingEnabled = false) : base(handle, context)
     { IsGpuProfilingEnabled = gpuProfilingEnabled; }
     /// <summary>Whether this acquired frame records GPU timestamps.</summary>
@@ -55,13 +56,23 @@ public sealed class ForgeFrame : ForgeObject
     /// <summary>Begins an explicit pass; null targets the window. Passes cannot be nested.</summary>
     /// <param name="target">Offscreen target, or null for the acquired window image.</param>
     /// <param name="options">Load/store and clear settings, defaulting to Clear/Store.</param>
-    public void BeginPass(ForgeRenderTarget? target = null, ForgeRenderPassOptions? options = null)
+    public unsafe void BeginPass(ForgeRenderTarget? target = null, ForgeRenderPassOptions? options = null)
     {
         CheckUsable();
         if (target is not null) { target.CheckUsable(); CheckCompatible(target); }
         var native = ForgeNativePassOptions.From(options ?? new ForgeRenderPassOptions());
         var handle = target is null ? 0ul : unchecked((ulong)target.Handle.DangerousGetHandle().ToInt64());
-        var result = ForgeNative.BeginPass(Handle, handle, in native);
+        var colors = options?.ColorAttachments.Select(ForgeNativeColorAttachment.From).ToArray() ?? [];
+        if (colors.Length == 0 && target is not null && target.Options.ColorNames.Count > 1)
+        {
+            var defaults = options ?? new ForgeRenderPassOptions();
+            colors = target.Options.GetColorFormats().Select((_,index) => ForgeNativeColorAttachment.From(new ForgeColorAttachmentOptions
+            { Load = defaults.ColorLoad, Store = defaults.ColorStore, ClearColor = index == 0 ? _clearColor : default })).ToArray();
+        }
+        if (colors.Length != 0 && colors.Length != (target?.Options.GetColorFormats().Length ?? 1)) throw new ArgumentException("ColorAttachments must specify every target color attachment.");
+        int result;
+        fixed (ForgeNativeColorAttachment* data = colors)
+            result = colors.Length == 0 ? ForgeNative.BeginPass(Handle,handle,in native) : ForgeNative.BeginPassAttachments(Handle,handle,in native,data,(uint)colors.Length);
         GC.KeepAlive(target); ForgeNative.Check(result);
     }
 
@@ -106,6 +117,7 @@ public sealed class ForgeFrame : ForgeObject
         CheckUsable(); ArgumentNullException.ThrowIfNull(view);
         var matrix = ForgeMatrixPacking.ToNative(view.View); var color = view.ClearColor;
         ForgeNative.Check(ForgeNative.SetView(Handle, in matrix, view.VerticalFieldOfView, view.NearPlane, view.FarPlane, in color));
+        _clearColor = color;
     }
 
     /// <summary>Queues a mesh with the identity model transform.</summary>

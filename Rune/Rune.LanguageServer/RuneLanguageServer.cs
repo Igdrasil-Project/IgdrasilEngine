@@ -9,7 +9,7 @@ using IgdrasilEngine.RuneTooling.Syntax;
 namespace IgdrasilEngine.RuneTooling.LanguageServer;
 
 /// <summary>Standalone LSP 3.17 server with versioned unsaved snapshots and independently scheduled fast/deep diagnostics.</summary>
-public sealed class RuneLanguageServer
+public sealed partial class RuneLanguageServer
 {
     private readonly LspConnection connection;
     /// <summary>Creates a server on an existing stdio-compatible protocol connection.</summary>
@@ -49,17 +49,18 @@ public sealed class RuneLanguageServer
                 if(method=="exit") return _shutdown?0:1;
                 try
                 {
-                    if(_initialized && !_shutdown && hasId && method is "textDocument/formatting" or "textDocument/definition" or "textDocument/references" or "textDocument/prepareRename" or "textDocument/rename" or "textDocument/completion" or "completionItem/resolve" or "textDocument/hover" or "textDocument/signatureHelp")
+                    if(_initialized && !_shutdown && hasId && method is "textDocument/formatting" or "textDocument/definition" or "textDocument/references" or "textDocument/prepareRename" or "textDocument/rename" or "textDocument/completion" or "completionItem/resolve" or "textDocument/hover" or "textDocument/signatureHelp" or "textDocument/semanticTokens/full")
                     { StartEditorRequest(method,parameters,id,cancellationToken); continue; }
                     object? result=null;
                     switch(method)
                     {
                         case "initialize":
+                            InitializeScroll(parameters);
                             _progressSupported=parameters.TryGetProperty("capabilities",out var capabilities) && capabilities.TryGetProperty("window",out var window) && window.TryGetProperty("workDoneProgress",out var supported) && supported.ValueKind==JsonValueKind.True;
                             _snippetsSupported=parameters.TryGetProperty("capabilities",out var snippetCapabilities) && snippetCapabilities.TryGetProperty("textDocument",out var textCapabilities) && textCapabilities.TryGetProperty("completion",out var completionCapabilities) && completionCapabilities.TryGetProperty("completionItem",out var itemCapabilities) && itemCapabilities.TryGetProperty("snippetSupport",out var snippetSupport) && snippetSupport.ValueKind==JsonValueKind.True;
                             if(parameters.ValueKind==JsonValueKind.Object && parameters.TryGetProperty("initializationOptions",out var initialization)) Configure(initialization);
                             _initialized=true;
-                            result=new {capabilities=new {positionEncoding="utf-16",textDocumentSync=new {openClose=true,change=2,save=new {includeText=true}},completionProvider=new {resolveProvider=true,triggerCharacters=new[]{" ","\"",".",":","[","(",">"}},signatureHelpProvider=new {triggerCharacters=new[]{"(",","},retriggerCharacters=new[]{",",")"}},hoverProvider=true,documentSymbolProvider=true,documentFormattingProvider=true,definitionProvider=true,referencesProvider=true,renameProvider=new {prepareProvider=true}},serverInfo=new {name="Rune Language Server",version="0.4.0"}};
+                            result=new {capabilities=new {positionEncoding="utf-16",textDocumentSync=new {openClose=true,change=2,save=new {includeText=true}},completionProvider=new {resolveProvider=true,triggerCharacters=new[]{" ","\"",".",":","[","(",">"}},signatureHelpProvider=new {triggerCharacters=new[]{"(",","},retriggerCharacters=new[]{",",")"}},hoverProvider=true,documentSymbolProvider=true,documentFormattingProvider=true,definitionProvider=true,referencesProvider=true,renameProvider=new {prepareProvider=true},semanticTokensProvider=new {legend=new {tokenTypes=SlangSemanticTokens.Types,tokenModifiers=Array.Empty<string>()},full=true,range=false}},serverInfo=new {name="Rune Language Server",version="0.8.2"}};
                             break;
                         case "initialized": _clientReady=true; PrepareTools(); break;
                         case "shutdown": _shutdown=true; foreach(var item in _documents.Values) item.Cancellation.Cancel(); break;
@@ -71,6 +72,9 @@ public sealed class RuneLanguageServer
                                 case "textDocument/didChange": await Change(parameters); break;
                                 case "textDocument/didSave": await Save(parameters); break;
                                 case "textDocument/didClose": await Close(parameters); break;
+                                case "workspace/didChangeWatchedFiles":
+                                    lock (_scrollGate) _scrollWorkspace.Refresh();
+                                    await RevalidateScroll(); break;
                                 case "workspace/didChangeConfiguration":
                                     var settings=parameters.GetProperty("settings"); if(settings.TryGetProperty("rune",out var rune)) settings=rune; Configure(settings);
                                     foreach(var document in _documents.Values.ToArray()) await Replace(document.Source,document.Version,true);
@@ -79,9 +83,9 @@ public sealed class RuneLanguageServer
                                     result=Snapshot(parameters) is { } completion ? RuneEditorFeatures.Complete(GetSyntax(completion),Position(parameters.GetProperty("position"))).Select(item=>new {label=item.Label,detail=item.Detail,documentation=new {kind="markdown",value=item.Documentation},kind=item.Kind,insertText=item.InsertText}).ToArray() : [];
                                     break;
                                 case "textDocument/hover":
-                                    var hover=Snapshot(parameters) is { } hoverDocument ? RuneEditorFeatures.Hover(GetSyntax(hoverDocument),Position(parameters.GetProperty("position"))) : null;
+                                    var hover=Snapshot(parameters) is { } hoverDocument ? HoverRune(GetSyntax(hoverDocument),Position(parameters.GetProperty("position"))) : null;
                                     result=hover is null?null:new {contents=new {kind="markdown",value=hover}}; break;
-                                case "textDocument/documentSymbol": result=Snapshot(parameters) is { } symbolDocument ? RuneSymbolProvider.GetSymbols(GetSyntax(symbolDocument)).Select(Symbol).ToArray() : []; break;
+                                case "textDocument/documentSymbol": result=Snapshot(parameters) is { } symbolDocument ? ScrollWorkspace.IsScroll(symbolDocument.Source.Document) ? ScrollWorkspace.Symbols(symbolDocument.Source) : RuneSymbolProvider.GetSymbols(GetSyntax(symbolDocument)).Select(Symbol).ToArray() : []; break;
                                 case "textDocument/formatting":
                                     var formatting=Snapshot(parameters);
                                     var formatOptions=parameters.GetProperty("options");
@@ -198,6 +202,12 @@ public sealed class RuneLanguageServer
                 object? result=method=="completionItem/resolve"?parameters:null;
                 if(document is not null)
                 {
+                    if (ScrollWorkspace.IsScroll(document.Source.Document))
+                    {
+                        lock (_scrollGate) result = ScrollRequest(method, document.Source, parameters);
+                    }
+                    else
+                    {
                     var syntax=GetSyntax(document);
                     var assist=method is "textDocument/completion" or "textDocument/hover" or "textDocument/signatureHelp" or "completionItem/resolve";
                     if(!assist) options=await Ready(cancellation.Token);
@@ -213,20 +223,25 @@ public sealed class RuneLanguageServer
                             {
                                 var native=await _slang.Complete(syntax,position,options,cancellation.Token);
                                 var labels=native.Select(item=>item["label"]?.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-                                result=native.Concat(fallback.Where(item=>!labels.Contains(item["label"]?.GetValue<string>()))).Select(Snippets).ToArray();
+                                var prefix=syntax.Source.Line(position.Line)[..position.Character];
+                                var member=System.Text.RegularExpressions.Regex.IsMatch(prefix,@"\.\w*$");
+                                var snippets=member?Array.Empty<JsonObject>():SlangSyntaxFacts.Complete().Where(item=>item.InsertTextFormat==2).Select(Completion);
+                                result=native.Concat(snippets.Where(item=>!labels.Contains(item["label"]?.GetValue<string>()))).Select(Snippets).ToArray();
                             }
-                            catch(Exception error) when(error is not OperationCanceledException) { result=fallback; }
+                            catch(Exception error) when(error is not OperationCanceledException) { throw new InvalidOperationException("Official Slang completion is unavailable: "+error.Message,error); }
                         }
                         else result=fallback;
                     }
+                    else if(method=="textDocument/semanticTokens/full") result=options.SlangLanguageServices ? await _slang.SemanticTokens(syntax,options,cancellation.Token) : new {data=Array.Empty<int>()};
                     else if(method=="completionItem/resolve") result=options.SlangLanguageServices ? await _slang.ResolveCompletion(syntax,parameters,options,cancellation.Token) : parameters;
                     else if(method is "textDocument/hover" or "textDocument/signatureHelp")
                     {
                         var position=Position(parameters.GetProperty("position"));
+                        if(method=="textDocument/signatureHelp") result=RuneEditorFeatures.SignatureHelp(syntax,position);
                         if(options.SlangLanguageServices && SlangLanguageService.BodyAt(syntax,position) is not null)
                             try { result=await _slang.Describe(syntax,method,position,options,cancellation.Token); }
                             catch(Exception error) when(error is not OperationCanceledException) { }
-                        if(result is null && method=="textDocument/hover" && RuneEditorFeatures.Hover(syntax,position) is { } hover) result=new {contents=new {kind="markdown",value=hover}};
+                        if(result is null && method=="textDocument/hover" && HoverRune(syntax,position) is { } hover) result=new {contents=new {kind="markdown",value=hover}};
                     }
                     else if(method=="textDocument/formatting")
                     {
@@ -248,6 +263,7 @@ public sealed class RuneLanguageServer
                         result??=Navigate(method,parameters);
                     }
                 }
+                    }
                 cancellation.Token.ThrowIfCancellationRequested();
                 if(document is not null && (!_documents.TryGetValue(document.Source.Document,out var current) || !ReferenceEquals(document,current)))
                     await Error(id,-32801,"The Rune document changed during the operation.");
@@ -263,6 +279,7 @@ public sealed class RuneLanguageServer
         });
         _work[workId]=work;
         _=work.ContinueWith(_=>_work.TryRemove(workId,out var ignored),CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+
     }
     private JsonObject Completion(RuneCompletionItem item)
     {
@@ -337,7 +354,7 @@ public sealed class RuneLanguageServer
         var source=parameters.TryGetProperty("text",out var text)?new RuneSourceText(document.Source.Document,text.GetString()!):document.Source;
         return Replace(source,document.Version,true);
     }
-    private async Task Replace(RuneSourceText source,int version,bool force)
+    private async Task Replace(RuneSourceText source,int version,bool force,bool invalidateScroll=true)
     {
         RuneOpenDocument document;
         await _stateGate.WaitAsync();
@@ -353,6 +370,7 @@ public sealed class RuneLanguageServer
         var token=document.Cancellation.Token; var workId=Interlocked.Increment(ref _nextWork);
         var work=Analyze(document,token); _work[workId]=work;
         _=work.ContinueWith(_=>_work.TryRemove(workId,out var ignored),CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        if (invalidateScroll) await RevalidateScroll(source.Document);
     }
     private async Task Close(JsonElement parameters)
     {
@@ -369,6 +387,8 @@ public sealed class RuneLanguageServer
             await connection.SendAsync(new {jsonrpc="2.0",method="textDocument/publishDiagnostics",@params=new {uri,diagnostics=Array.Empty<object>()}});
         }
         finally { _stateGate.Release(); }
+        lock (_scrollGate) _scrollWorkspace.Refresh();
+        await RevalidateScroll();
         var cleanupId=Interlocked.Increment(ref _nextWork);
         var cleanup=Task.Run(async()=> { try { await _slang.Close(uri); } catch(Exception error) { if(_options.LogLevel=="verbose") Console.Error.WriteLine("Rune Slang close: "+error.Message); } });
         _work[cleanupId]=cleanup;
@@ -378,6 +398,10 @@ public sealed class RuneLanguageServer
     {
         try
         {
+            if (ScrollWorkspace.IsScroll(document.Source.Document))
+            {
+                await AnalyzeScroll(document, cancellationToken); return;
+            }
             await Task.Delay(Math.Min(30,_options.DiagnosticDebounce),cancellationToken);
             await _fastGate.WaitAsync(cancellationToken);
             RuneSyntaxResult syntax;
@@ -436,3 +460,5 @@ public sealed class RuneLanguageServer
         finally { _stateGate.Release(); }
     }
 }
+
+

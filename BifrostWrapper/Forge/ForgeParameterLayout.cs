@@ -22,6 +22,7 @@ public sealed class ForgeParameterLayout
         var offset = 0; var texture = 0;
         foreach (var property in Properties)
         {
+            _ = property.CreateDefaultValue(); // Also validates metadata after deserialization, before any native allocation/upload.
             ValidateName(property.Name);
             var slots = property.Type switch
             {
@@ -63,7 +64,7 @@ public sealed class ForgeParameterLayout
         foreach (var property in Properties)
         {
             var entry = _entries[property.Name]; var slot = entry.Offset / 16;
-            if (entry.Texture >= 0) { builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] Sampler2D{(property.Type == ShaderPropertyType.UIntTexture2D ? "<uint4>" : "")} {property.Name};"); continue; }
+            if (entry.Texture >= 0) { builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {(property.Type == ShaderPropertyType.UIntTexture2D ? "[vk::image_format(\"unknown\")] " : "")}Sampler2D{(property.Type == ShaderPropertyType.UIntTexture2D ? "<uint4>" : "")} {property.Name};"); continue; }
             var type = property.Type switch
             {
                 ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",

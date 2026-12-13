@@ -21,6 +21,9 @@ tags: [bifrost, forge, csharp, interop]
 [Композиция независимых постэффектов](./post-processing/) разделяет исходный Scene,
 накопленный Previous и Output эффекта, сохраняя общую глубину до финального вывода.
 
+[Именованные attachments и optional resources](./attachments/) расширяют MRT и
+передают geometry data в графические/compute post effects без обязательного G-buffer.
+
 [GPU-профилирование](./gpu-profiling/) измеряет весь GPU-кадр и каждый graphics/compute
 Pass через timestamp queries с отложенным неблокирующим чтением результатов.
 

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using IgdrasilEngine.Engine.Runtime.ResourceManagement;
 
@@ -27,6 +28,18 @@ internal sealed class ForgeAssetManager : IAssetManager
         if (TryGet(path, callback)) return;
         if (!_requests.TryGetValue(path, out var callbacks)) _requests[path] = callbacks = [];
         callbacks.Add(() => TryGet(path, callback));
+    }
+
+    /// <inheritdoc />
+    public bool TryGetAsset<T>(string path, [NotNullWhen(true)] out T? value)
+    {
+        if (!_assets.TryGetValue(path, out var v) || v is not T asset)
+        {
+            value = default;
+            return false;
+        }
+        value = asset;
+        return true;
     }
 
     /// <inheritdoc />

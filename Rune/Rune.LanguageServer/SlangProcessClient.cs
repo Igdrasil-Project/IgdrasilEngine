@@ -13,15 +13,39 @@ internal sealed class SlangProcessClient : IAsyncDisposable
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly Task _reader, _stderr;
     private long _nextId;
+    private TaskCompletionSource? _configurationReady;
+    internal async Task Configure(CancellationToken token)
+    {
+        var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _configurationReady=ready;
+        await Notify("workspace/didChangeConfiguration",new {settings=(object?)null},token);
+        await ready.Task.WaitAsync(token);
+    }
+    private readonly ConcurrentDictionary<string,TaskCompletionSource<JsonElement>> _diagnostics = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string,JsonElement> _latestDiagnostics = new(StringComparer.Ordinal);
+    internal JsonElement Capabilities { get; private set; }
+    internal void BeginDiagnostics(string uri) => _diagnostics[SlangSymbolIdentity.Normalize(uri)]=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal void ForgetDiagnostics(string uri)
+    {
+        var key=SlangSymbolIdentity.Normalize(uri);
+        _diagnostics.TryRemove(key,out _); _latestDiagnostics.TryRemove(key,out _);
+    }
+    internal async Task<JsonElement?> Diagnostics(string uri,CancellationToken token)
+    {
+        var completion=_diagnostics.GetOrAdd(SlangSymbolIdentity.Normalize(uri),_=>new(TaskCreationOptions.RunContinuationsAsynchronously));
+        try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(2),token); }
+        // Native slangd deduplicates unchanged diagnostic payloads. Keep the last publication until a replacement/clear arrives.
+        catch(TimeoutException) { return _latestDiagnostics.TryGetValue(SlangSymbolIdentity.Normalize(uri),out var latest)?latest:null; }
+    }
     internal ConcurrentDictionary<string, object?> Settings { get; } = new();
     internal bool IsAlive => !_process.HasExited;
 
     internal SlangProcessClient(string executable, string clangFormat)
     {
         var start = new ProcessStartInfo(executable) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-        // Rune owns diagnostic scheduling through slangc; slangd supplies semantic identities and formatting.
+        // Pinned slangd publishes semantic diagnostics through periodic notifications (not a pull request).
         start.ArgumentList.Add("-periodic-diagnostic-update");
-        start.ArgumentList.Add("false");
+        start.ArgumentList.Add("true");
         _process = Process.Start(start) ?? throw new InvalidOperationException("Could not start slangd.");
         _connection = new(_process.StandardOutput.BaseStream, _process.StandardInput.BaseStream);
         Settings["slang.format.clangFormatLocation"] = clangFormat;
@@ -49,12 +73,18 @@ internal sealed class SlangProcessClient : IAsyncDisposable
             if (message.TryGetProperty("error", out var error)) throw new InvalidOperationException("slangd: " + error.GetProperty("message").GetString());
             return message.GetProperty("result");
         }
-        finally { _pending.TryRemove(id, out _); }
+        finally
+        {
+            if(token.IsCancellationRequested && IsAlive)
+                try { await Notify("$/cancelRequest",new {id},_lifetime.Token); } catch(Exception) { }
+            _pending.TryRemove(id, out _);
+        }
     }
 
     internal async Task Initialize(string directory, CancellationToken token)
     {
-        await Request("initialize", new { processId = Environment.ProcessId, rootUri = new Uri(directory + Path.DirectorySeparatorChar).AbsoluteUri, capabilities = new { workspace = new { configuration = true }, textDocument = new { publishDiagnostics = new { relatedInformation = true, versionSupport = true } }, general = new { positionEncodings = new[] { "utf-16" } } } }, token);
+        var initialized=await Request("initialize", new { processId = Environment.ProcessId, rootUri = new Uri(directory + Path.DirectorySeparatorChar).AbsoluteUri, capabilities = new { workspace = new { configuration = true }, textDocument = new { publishDiagnostics = new { relatedInformation = true, versionSupport = true },completion=new {completionItem=new {snippetSupport=true}},semanticTokens=new {requests=new {full=true},tokenTypes=SlangSemanticTokens.Types,tokenModifiers=Array.Empty<string>(),formats=new[]{"relative"}} }, general = new { positionEncodings = new[] { "utf-16" } } } }, token);
+        Capabilities=initialized.GetProperty("capabilities").Clone();
         await Notify("initialized", new { }, token);
     }
 
@@ -66,12 +96,22 @@ internal sealed class SlangProcessClient : IAsyncDisposable
             {
                 if (message.TryGetProperty("method", out var method))
                 {
+                    if(method.GetString()=="textDocument/publishDiagnostics")
+                    {
+                        var data=message.GetProperty("params");
+                        var key=SlangSymbolIdentity.Normalize(data.GetProperty("uri").GetString()!);
+                        if(_diagnostics.TryGetValue(key,out var pending))
+                        {
+                            var snapshot=data.Clone(); _latestDiagnostics[key]=snapshot; pending.TrySetResult(snapshot);
+                        }
+                    }
                     if (message.TryGetProperty("id", out var requestId))
                     {
                         object? result = null;
                         if (method.GetString() == "workspace/configuration")
                             result = message.GetProperty("params").GetProperty("items").EnumerateArray().Select(item => Settings.GetValueOrDefault(item.GetProperty("section").GetString()!)).ToArray();
                         await _connection.SendAsync(new Dictionary<string, object?> { ["jsonrpc"] = "2.0", ["id"] = requestId, ["result"] = result }, _lifetime.Token);
+                        if(method.GetString()=="workspace/configuration") _configurationReady?.TrySetResult();
                     }
                 }
                 else if (message.TryGetProperty("id", out var id) && id.TryGetInt64(out var number) && _pending.TryGetValue(number, out var completion)) completion.TrySetResult(message);

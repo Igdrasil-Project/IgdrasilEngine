@@ -100,6 +100,93 @@ exports.run = async () => {
     assert(embedded.getText().includes('float amount = doubleValue(uv.x);'));
     console.log('VSCODE_EMBEDDED_SLANG_OK: compiler-resolved locals/functions, shadowing, applied rename, Slang formatting, static analysis');
   }
+  const attachmentFile = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'attachments.rune');
+  fs.copyFileSync(path.resolve(__dirname, '../../../Tests/Assets/attachments.rune'), attachmentFile);
+  const attachmentDoc = await vscode.workspace.openTextDocument(attachmentFile);
+  await vscode.window.showTextDocument(attachmentDoc);
+  const attachmentText = attachmentDoc.getText();
+  const attributeItems = await until(async () => {
+    const response = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', attachmentDoc.uri, attachmentDoc.positionAt(attachmentText.indexOf('[Range') + 1));
+    return response?.items?.some(item => item.label === 'Range') ? response : null;
+  }, 'property-type aware attribute completion');
+  assert(!attributeItems.items.some(item => item.label === 'SRGB'));
+  const attributeSignature = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', attachmentDoc.uri, attachmentDoc.positionAt(attachmentText.indexOf('[Range(0,') + '[Range(0,'.length));
+  assert(attributeSignature.signatures.some(item => item.label === 'Range(min, max)'));
+  const enumItems = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', attachmentDoc.uri, attachmentDoc.positionAt(attachmentText.indexOf('Int Mode = ') + 'Int Mode = '.length));
+  assert(enumItems.items.some(item => item.label === '4' && item.detail === 'Transparent'));
+  const enumSignature = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', attachmentDoc.uri, attachmentDoc.positionAt(attachmentText.indexOf('[Enum(') + '[Enum('.length));
+  assert.equal(enumSignature.signatures.length, 3);
+  assert(enumSignature.signatures.some(item => item.label === 'Enum("Label" = value, ...)'));
+  const semanticTokens = await until(async () => {
+    const value = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokens', attachmentDoc.uri);
+    return value?.data?.length ? value : null;
+  }, 'mapped embedded Slang semantic tokens');
+  assert(semanticTokens.data.length > 0);
+  const attachmentOffset = attachmentText.indexOf('"Scene" Normal Optional') + '"Scene" '.length;
+  await until(async () => {
+    const response = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', attachmentDoc.uri, attachmentDoc.positionAt(attachmentOffset));
+    return response?.items?.some(item => item.label === 'Normal');
+  }, 'target-local attachment completion');
+  const attachmentPosition = attachmentDoc.positionAt(attachmentOffset + 2);
+  const attachmentDefinition = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', attachmentDoc.uri, attachmentPosition);
+  assert.equal(attachmentDefinition.length, 1);
+  assert.equal(attachmentDoc.getText(attachmentDefinition[0].range), 'Normal');
+  const attachmentReferences = await vscode.commands.executeCommand('vscode.executeReferenceProvider', attachmentDoc.uri, attachmentPosition);
+  assert.equal(attachmentReferences.length, 2);
+  const attachmentHover = await vscode.commands.executeCommand('vscode.executeHoverProvider', attachmentDoc.uri, attachmentPosition);
+  assert(attachmentHover.some(item => item.contents.some(content => String(content.value || content).includes('SV_Target1'))));
+  const attachmentRename = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', attachmentDoc.uri, attachmentPosition, 'WorldNormal');
+  assert.equal(attachmentRename.get(attachmentDoc.uri).length, 2);
+  assert(await vscode.workspace.applyEdit(attachmentRename));
+  assert(attachmentDoc.getText().includes('ColorNames Color WorldNormal'));
+  assert(attachmentDoc.getText().includes('ColorNames Color Normal'));
+  assert(attachmentDoc.getText().includes('"Scene" WorldNormal Optional'));
+  console.log('VSCODE_ATTACHMENT_CONTRACT_OK: completion, hover, definition, references, scoped applied rename, ATTRIBUTE_CONTRACT, SLANG_SEMANTIC_TOKENS');
+  const scrollFile = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'preset-config.scroll');
+  const scrollText = 'version: 1\nname: EditorScroll\ntype: Pipeline\nshader: attachments\nparameters:\n  Mode: Transparent\n  Gloss: 0.5\n';
+  fs.writeFileSync(scrollFile, scrollText);
+  const scrollDoc = await vscode.workspace.openTextDocument(scrollFile);
+  assert.equal(scrollDoc.languageId, 'scroll');
+  const scrollEditor = await vscode.window.showTextDocument(scrollDoc);
+  await until(async () => {
+    const value = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', scrollDoc.uri, new vscode.Position(5, 8));
+    return value?.items?.some(item => item.label === 'Transparent' && String(item.detail).includes('4'));
+  }, 'Scroll Enum completion from Rune properties');
+  const scrollDefinition = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', scrollDoc.uri, new vscode.Position(5, 3));
+  assert.equal(scrollDefinition.length, 1);
+  assert(scrollDefinition[0].uri.fsPath.endsWith('attachments.rune'));
+  const scrollHover = await vscode.commands.executeCommand('vscode.executeHoverProvider', scrollDoc.uri, new vscode.Position(5, 3));
+  assert(scrollHover.some(item => item.contents.some(content => String(content.value || content).includes('Transparent'))));
+  await scrollEditor.edit(edit => edit.replace(new vscode.Range(6, 9, 6, 12), '2'));
+  await until(() => vscode.languages.getDiagnostics(scrollDoc.uri).some(item => item.code === 'SCROLL2008' && item.range.start.line === 6), 'Scroll mapped constraint diagnostic');
+  const demoAssets = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'NestedScrollDemo', 'Assets');
+  fs.cpSync(path.resolve(__dirname, '../../../../RenderWorkbench/ScrollDemo/Assets'), demoAssets, { recursive: true });
+  const demoRune = await vscode.workspace.openTextDocument(path.join(demoAssets, 'Shaders', 'Diagnostic.rune'));
+  const demoScroll = await vscode.workspace.openTextDocument(path.join(demoAssets, 'Materials', 'PackedMaterial.scroll'));
+  await vscode.window.showTextDocument(demoRune);
+  async function checkAssetHover(document, position, expected) {
+    let hover;
+    try {
+      await until(async () => {
+        hover = await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri, position);
+        return hover?.some(item => item.contents.some(part => String(part.value || part).includes(expected)));
+      }, expected);
+    } catch (error) {
+      console.error(document.uri.toString(), document.languageId, JSON.stringify(hover));
+      throw error;
+    }
+  }
+  await checkAssetHover(demoRune, new vscode.Position(0, 9), 'shader: "Shaders/Diagnostic"');
+  await vscode.window.showTextDocument(demoScroll);
+  await checkAssetHover(demoScroll, new vscode.Position(1, 8), 'parent: "Materials/PackedMaterial"');
+  const parentDefinition = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', demoScroll.uri, new vscode.Position(2, 14));
+  assert(parentDefinition.some(item => item.uri.fsPath === path.join(demoAssets, 'Materials', 'Default.scroll')));
+  assert.equal(vscode.languages.getDiagnostics(demoScroll.uri).length, 0);
+  console.log('VSCODE_NESTED_SCROLL_DEMO_OK');
+  console.log('VSCODE_SCROLL_OK: association, Rune-driven Enum completion, definition, hover, unsaved diagnostics');
   console.log('VSCODE_ACTUAL_EXTENSION_HOST_OK: association, completion, hover, symbols, definition, references, applied rename, applied formatting, mapped diagnostics, editing recovery');
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 };
+
+
+
