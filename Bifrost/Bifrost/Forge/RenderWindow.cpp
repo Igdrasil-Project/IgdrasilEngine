@@ -50,6 +50,11 @@ namespace bifrost::forge
         catch (...) { _state->Cancel(next.frame.serial); throw; }
         result._window = _state; result._serial = next.frame.serial; return result;
     }
+    void RenderWindow::GetClientSize(int& width, int& height) const
+    {
+        if (!_state || _state->closed) throw std::logic_error("Forge window is closed.");
+        glfwGetWindowSize(_state->window->getHandle(), &width, &height);
+    }
     void RenderWindow::SetSize(uint32_t width, uint32_t height)
     {
         if (!_state || _state->closed) throw std::logic_error("Forge window is closed.");

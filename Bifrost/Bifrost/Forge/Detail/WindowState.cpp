@@ -24,7 +24,12 @@ namespace bifrost::forge::detail
         WindowState* InputState(GLFWwindow* handle) { auto found = inputWindows.find(handle); return found == inputWindows.end() ? nullptr : found->second; }
         void Push(GLFWwindow* handle, InputEvent event) { if (auto* state = InputState(handle)) { if (state->input.size() == 4096) state->input.pop_front(); state->input.push_back(event); } }
         void Key(GLFWwindow* h, int key, int, int action, int) { Push(h, {1,key,action}); }
-        void MouseButton(GLFWwindow* h, int button, int action, int) { Push(h, {2,button,action}); }
+        void MouseButton(GLFWwindow* h, int button, int action, int)
+        {
+            double x, y;
+            glfwGetCursorPos(h, &x, &y);
+            Push(h, {2,button,action,x,y});
+        }
         void Cursor(GLFWwindow* h, double x, double y) { Push(h, {3,0,0,x,y}); }
         void Scroll(GLFWwindow* h, double x, double y) { Push(h, {4,0,0,x,y}); }
         void Character(GLFWwindow* h, unsigned int codepoint) { Push(h, {5,int32_t(codepoint)}); }

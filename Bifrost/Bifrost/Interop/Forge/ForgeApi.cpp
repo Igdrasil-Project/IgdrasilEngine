@@ -186,6 +186,8 @@ extern "C"
     int32_t bfForgeGetCursorCaptured(uint64_t window, int32_t* captured)
     { if (captured) *captured = 0; return Guard([&] { Require(captured != nullptr, "Missing cursor capture result."); *captured = Get<forge::RenderWindow>(window)->IsCursorCaptured() ? 1 : 0; }); }
     int32_t bfForgeCloseWindow(uint64_t window) { return Guard([&] { Get<forge::RenderWindow>(window)->Close(); }); }
+    int32_t bfForgeGetWindowClientSize(uint64_t window, int32_t* width, int32_t* height)
+    { return Guard([&] { Require(width && height, "Missing client size output."); Get<forge::RenderWindow>(window)->GetClientSize(*width, *height); }); }
     int32_t bfForgeResizeWindow(uint64_t window, uint32_t width, uint32_t height) { return Guard([&] { Get<forge::RenderWindow>(window)->SetSize(width,height); }); }
     int32_t bfForgeMinimizeWindow(uint64_t window, int32_t minimized) { return Guard([&] { Get<forge::RenderWindow>(window)->SetMinimized(minimized != 0); }); }
     int32_t bfForgeDrainWindowInput(uint64_t window, void* events, uint32_t capacity, uint32_t* count)

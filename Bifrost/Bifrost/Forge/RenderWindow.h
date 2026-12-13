@@ -26,6 +26,8 @@ namespace bifrost::forge
         void SetGpuProfiling(bool enabled);
         const GpuFrameProfile* PeekGpuProfile(uint64_t& droppedProfiles, bool collect = true);
         void ConsumeGpuProfile(uint64_t serial);
+        /// Logical client dimensions in the same units as cursor positions.
+        void GetClientSize(int& width, int& height) const;
         void SetSize(uint32_t width, uint32_t height);
         void SetMinimized(bool minimized);
         void SetCursorCaptured(bool captured);

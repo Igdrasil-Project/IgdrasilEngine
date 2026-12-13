@@ -51,6 +51,7 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCloseWindow(uint64_t window);
 // Additive ABI v1 entries: unlimited cursor motion, with position restored on release/focus loss.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetCursorCaptured(uint64_t window, int32_t captured);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGetCursorCaptured(uint64_t window, int32_t* captured);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGetWindowClientSize(uint64_t window, int32_t* width, int32_t* height);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeResizeWindow(uint64_t window, uint32_t width, uint32_t height);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeMinimizeWindow(uint64_t window, int32_t minimized);
 // Writes up to capacity events of { uint32 type; int32 code; int32 action; double x; double y; } and returns count.
