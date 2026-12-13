@@ -48,6 +48,7 @@ public sealed class ForgeUiRenderSystem : IgdrasilEngine.Engine.ECS.System, IFor
                 commands = _layout.Build(runtime, logicalWidth, logicalHeight, view.PixelSnap);
             }
             renderer.Render(frame, commands, (uint)logicalWidth, (uint)logicalHeight);
+            view.DrawnLogicalSize = (logicalWidth, logicalHeight);
         }
     }
 }

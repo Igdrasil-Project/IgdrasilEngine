@@ -62,7 +62,7 @@ public sealed partial class GameApplication : IDisposable
     public event Action<float>? Updating;
     /// <summary>Runs after awaited ECS work and queued owner-thread actions complete.</summary>
     public event Action? AfterUpdate;
-    /// <summary>Additional rendering on a borrowed frame after scene draws; do not present or dispose this frame.</summary>
+    /// <summary>Additional rendering on a borrowed frame after scene draws. Record and end your own passes; do not present or dispose the frame.</summary>
     public event Action<ForgeFrame, float>? Rendering;
     /// <summary>Runs only after successful presentation.</summary>
     public event Action<float>? FramePresented;

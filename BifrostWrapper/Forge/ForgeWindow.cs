@@ -44,6 +44,17 @@ public sealed partial class ForgeWindow : ForgeObject
         return handle == 0 ? null : new ForgeFrame(handle, Context!,_gpuProfilingEnabled);
     }
 
+    /// <summary>Logical client dimensions in the same units as cursor positions.</summary>
+    public (int Width, int Height) ClientSize
+    {
+        get
+        {
+            CheckUsable();
+            ForgeNative.Check(ForgeNative.GetWindowClientSize(Handle, out var width, out var height));
+            return (width, height);
+        }
+    }
+
     /// <summary>Requests a new client size; Forge recreates presentation and depth resources as needed.</summary>
     public void SetSize(uint width, uint height) { CheckUsable(); ForgeNative.Check(ForgeNative.ResizeWindow(Handle, width, height)); }
     /// <summary>Minimizes or restores the window.</summary>

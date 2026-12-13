@@ -93,6 +93,8 @@ internal static unsafe class ForgeNative
     internal static extern int GetCursorCaptured(ForgeSafeHandle window, out int captured);
     [DllImport(Library, EntryPoint = "bfForgeCloseWindow", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CloseWindow(ForgeSafeHandle window);
+    [DllImport(Library, EntryPoint = "bfForgeGetWindowClientSize", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int GetWindowClientSize(ForgeSafeHandle window, out int width, out int height);
     [DllImport(Library, EntryPoint = "bfForgeResizeWindow", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int ResizeWindow(ForgeSafeHandle window, uint width, uint height);
     [DllImport(Library, EntryPoint = "bfForgeMinimizeWindow", CallingConvention = Convention, ExactSpelling = true)]

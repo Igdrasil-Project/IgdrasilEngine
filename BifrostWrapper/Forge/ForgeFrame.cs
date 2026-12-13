@@ -8,6 +8,10 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public sealed class ForgeFrame : ForgeObject
 {
     private FVector4 _clearColor = new ForgeView().ClearColor;
+    private bool _hasExplicitWork;
+    private bool _windowColorStored;
+    private bool _windowDepthStored;
+    private ForgeRenderPassOptions? _windowPass;
     internal ForgeFrame(ulong handle, ForgeContext context, bool gpuProfilingEnabled = false) : base(handle, context)
     { IsGpuProfilingEnabled = gpuProfilingEnabled; }
     /// <summary>Whether this acquired frame records GPU timestamps.</summary>
@@ -74,10 +78,33 @@ public sealed class ForgeFrame : ForgeObject
         fixed (ForgeNativeColorAttachment* data = colors)
             result = colors.Length == 0 ? ForgeNative.BeginPass(Handle,handle,in native) : ForgeNative.BeginPassAttachments(Handle,handle,in native,data,(uint)colors.Length);
         GC.KeepAlive(target); ForgeNative.Check(result);
+        _hasExplicitWork = true;
+        _windowPass = target is null ? options ?? new ForgeRenderPassOptions() : null;
     }
 
     /// <summary>Ends the current explicit pass. End every pass before presenting.</summary>
-    public void EndPass() { CheckUsable(); ForgeNative.Check(ForgeNative.EndPass(Handle)); }
+    public void EndPass()
+    {
+        CheckUsable();
+        ForgeNative.Check(ForgeNative.EndPass(Handle));
+        if (_windowPass is not { } options) return;
+        _windowColorStored = options.StoreColor(0) == ForgeAttachmentStoreOperation.Store;
+        _windowDepthStored = options.DepthStore == ForgeAttachmentStoreOperation.Store;
+        _windowPass = null;
+    }
+
+    /// <summary>Begins a window pass that loads stored color and depth, clearing attachments which have no contents yet.</summary>
+    public void BeginWindowOverlayPass() => BeginPass(options: new ForgeRenderPassOptions
+    {
+        ColorLoad = _windowColorStored ? ForgeAttachmentLoadOperation.Load : ForgeAttachmentLoadOperation.Clear,
+        DepthLoad = _windowDepthStored ? ForgeAttachmentLoadOperation.Load : ForgeAttachmentLoadOperation.Clear
+    });
+
+    private void RecordImplicitWindowDraw()
+    {
+        if (_hasExplicitWork) return;
+        _windowColorStored = _windowDepthStored = true;
+    }
 
     /// <summary>Queues compute outside an active graphics pass. Output becomes sampled color for later passes.</summary>
     /// <param name="program">Compute program from this context.</param>
@@ -108,7 +135,7 @@ public sealed class ForgeFrame : ForgeObject
         var depth = inputDepth is null ? 0ul : unchecked((ulong)inputDepth.Handle.DangerousGetHandle().ToInt64());
         program.FlushParameters();
         var status = ForgeNative.DispatchWithIds(Handle,program.Handle,target.Handle,groupsX,groupsY,groupsZ,colorIndex,color,depth,ids);
-        GC.KeepAlive(inputColor); GC.KeepAlive(inputDepth); GC.KeepAlive(inputIds); ForgeNative.Check(status);
+        GC.KeepAlive(inputColor); GC.KeepAlive(inputDepth); GC.KeepAlive(inputIds); ForgeNative.Check(status); _hasExplicitWork = true;
     }
 
     /// <summary>Sets camera and clear settings for the active pass and subsequent passes, or the implicit window pass.</summary>
@@ -129,7 +156,7 @@ public sealed class ForgeFrame : ForgeObject
         CheckUsable(); ArgumentNullException.ThrowIfNull(mesh); ArgumentNullException.ThrowIfNull(material);
         CheckCompatible(mesh); CheckCompatible(material);
         var native = ForgeMatrixPacking.ToNative(transform);
-        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.Draw(Handle, mesh.Handle, material.Handle, in native));
+        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.Draw(Handle, mesh.Handle, material.Handle, in native)); RecordImplicitWindowDraw();
     }
 
     /// <summary>Queues a snapshot with an atlas UV transform. Shaders may opt into the trailing Forge frame uniform.</summary>
@@ -139,11 +166,11 @@ public sealed class ForgeFrame : ForgeObject
         CheckCompatible(mesh); CheckCompatible(material);
         var native = ForgeMatrixPacking.ToNative(transform);
         var uv = uvTransform.ToNative();
-        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawWithUv(Handle, mesh.Handle, material.Handle, in native, in uv));
+        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawWithUv(Handle, mesh.Handle, material.Handle, in native, in uv)); RecordImplicitWindowDraw();
     }
     /// <summary>Queues one indexed GPU-instanced draw. The material must have <see cref="ForgeMaterialOptions.Instanced"/> enabled.</summary>
     public void DrawInstanced(ForgeMesh mesh, ForgeMaterial material, ForgeInstanceBuffer instances)
-    { CheckUsable(); ArgumentNullException.ThrowIfNull(mesh); ArgumentNullException.ThrowIfNull(material); ArgumentNullException.ThrowIfNull(instances); CheckCompatible(mesh); CheckCompatible(material); CheckCompatible(instances); material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstanced(Handle, mesh.Handle, material.Handle, instances.Handle)); }
+    { CheckUsable(); ArgumentNullException.ThrowIfNull(mesh); ArgumentNullException.ThrowIfNull(material); ArgumentNullException.ThrowIfNull(instances); CheckCompatible(mesh); CheckCompatible(material); CheckCompatible(instances); material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstanced(Handle, mesh.Handle, material.Handle, instances.Handle)); RecordImplicitWindowDraw(); }
 
     /// <summary>Draws persistent local instances under a shared camera-relative body transform.</summary>
     public void DrawInstanced(ForgeMesh mesh, ForgeMaterial material, ForgeInstanceBuffer instances, FMatrix4x4 transform)
@@ -151,7 +178,7 @@ public sealed class ForgeFrame : ForgeObject
         CheckUsable(); ArgumentNullException.ThrowIfNull(mesh); ArgumentNullException.ThrowIfNull(material); ArgumentNullException.ThrowIfNull(instances);
         CheckCompatible(mesh); CheckCompatible(material); CheckCompatible(instances);
         var native = ForgeMatrixPacking.ToNative(transform);
-        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstancedTransformed(Handle, mesh.Handle, material.Handle, instances.Handle, in native));
+        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstancedTransformed(Handle, mesh.Handle, material.Handle, instances.Handle, in native)); RecordImplicitWindowDraw();
     }
 
     /// <summary>Draws a nonempty prefix of a persistent instance buffer for density LOD.</summary>
@@ -161,7 +188,7 @@ public sealed class ForgeFrame : ForgeObject
         if (count == 0) throw new ArgumentOutOfRangeException(nameof(count));
         CheckCompatible(mesh); CheckCompatible(material); CheckCompatible(instances);
         var native = ForgeMatrixPacking.ToNative(transform);
-        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstancedPrefix(Handle, mesh.Handle, material.Handle, instances.Handle, in native, count));
+        material.PrepareDraw(this); ForgeNative.Check(ForgeNative.DrawInstancedPrefix(Handle, mesh.Handle, material.Handle, instances.Handle, in native, count)); RecordImplicitWindowDraw();
     }
 
     /// <summary>Records, submits and presents the frame, then disposes its managed handle.</summary>
