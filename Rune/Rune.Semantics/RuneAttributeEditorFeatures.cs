@@ -18,13 +18,13 @@ internal static class RuneAttributeEditorFeatures
         var line=syntax.Source.Line(position.Line);
         var prefix=line[..Math.Clamp(position.Character,0,line.Length)];
         var assignment=Regex.Match(prefix,@"(?:^|\])\s*(?:Int|UInt)\s+(?<name>\w+)\s*=\s*[^\s]*$",RegexOptions.IgnoreCase);
-        if(assignment.Success && syntax.Definition?.Properties.FirstOrDefault(item=>item.Name==assignment.Groups["name"].Value) is { } definition && definition.Metadata.EnumValues.Count>0)
+        if(assignment.Success && (syntax.Definition?.Properties ?? syntax.Module?.Properties.Concat(syntax.Module.InstanceProperties))?.FirstOrDefault(item=>item.Name==assignment.Groups["name"].Value) is { } definition && definition.Metadata.EnumValues.Count>0)
             return definition.Metadata.EnumValues.Select(value=>new RuneCompletionItem(value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 definition.Metadata.EnumOptions.FirstOrDefault(item=>item.Value==value)?.Label ?? "Enum value","Declared numeric Enum value; shader bindings remain numeric.",12)).ToArray();
         var context=Context(syntax,position);
         if(!context.Success) return null;
         var symbols=RuneSymbolProvider.Flatten(RuneSymbolProvider.GetSymbols(syntax)).ToArray();
-        var block=symbols.LastOrDefault(item=>item.Category=="Properties" && RuneBuiltInProvider.Contains(item.Range,position));
+        var block=symbols.LastOrDefault(item=>(item.Category is "Properties" or "InstanceProperties") && RuneBuiltInProvider.Contains(item.Range,position));
         if(block is null) return null;
         ShaderPropertyType? type=null;
         var property=symbols.FirstOrDefault(item=>item.Category=="Property" && item.SelectionRange.Start.Line>=position.Line && RuneBuiltInProvider.Contains(block.Range,item.SelectionRange.Start));
