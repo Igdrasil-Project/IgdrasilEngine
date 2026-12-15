@@ -20,7 +20,7 @@ namespace bifrost::forge::detail
             slot.computePool = nullptr; slot.computeSets.clear(); slot.computeCapacity = 1;
             while (slot.computeCapacity < count) slot.computeCapacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.computeCapacity;
-            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,11 * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity}};
+            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,11 * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity},{DescriptorType::StorageBuffer,slot.computeCapacity}};
             slot.computePool = &device.CreateDescriptorPool(p);
         }
         while (slot.computeSets.size() < count) slot.computeSets.push_back(&slot.computePool->Allocate(*owner->computeBindings));
@@ -57,7 +57,9 @@ namespace bifrost::forge::detail
         };
         DescriptorWrite values{}; values.binding = 3; values.buffers = {{&parameters,0,parameters.getProperties().size}};
         DescriptorWrite cameraBinding{}; cameraBinding.binding = 14; cameraBinding.buffers = {{&cameraBuffer,0,sizeof(cameraData)}};
-        std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding};
+        auto* storage = pass.storage ? pass.storage.get() : owner->defaultStorage;
+        DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
+        std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding,dataBuffer};
         for (uint32_t t = 0; t < 8; ++t) writes.push_back(input(4+t,pass.textureParameters[t]));
         auto& set = *slot.computeSets.at(index); set.Update(writes);
         commands.BindPipeline(*pass.compute->pipeline);

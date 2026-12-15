@@ -62,7 +62,10 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateMesh(uint64_t context, const voi
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateInstanceBuffer(uint64_t context, const void* instances, uint64_t count, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateTexture(uint64_t context, uint32_t width, uint32_t height,
     int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result);
-// Replaces all pixels while preserving the texture's original width, height and color-space.
+// kind: 1 = volume with depth slices; 2 = cubemap with six ordered faces.
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateLayeredTexture(uint64_t context, uint32_t width, uint32_t height,
+    uint32_t depth, uint32_t kind, int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result);
+// Replaces all 2D pixels, preserving dimensions and color space.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeUpdateTexture(uint64_t texture, uint32_t width, uint32_t height,
     int32_t srgb, const uint8_t* pixels, uint64_t length);
 // External textures are linear RGBA8, single publication, same creating-thread affinity.
@@ -88,6 +91,10 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeTextureColorFormat(uint64_t texture, u
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadRenderTargetColorUint32(uint64_t target, uint32_t index, uint8_t* destination, uint64_t length);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialParameters(uint64_t owner, const uint8_t* data, uint32_t length);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeParameters(uint64_t owner, const uint8_t* data, uint32_t length);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateStorageBuffer(uint64_t context, const uint32_t* words, uint64_t count, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeRetainStorageBuffer(uint64_t buffer, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialStorageBuffer(uint64_t owner, uint64_t buffer);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeStorageBuffer(uint64_t owner, uint64_t buffer);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialTextureParameter(uint64_t owner, uint32_t index, uint64_t texture);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetBaseColor(uint64_t material, const float* rgba);

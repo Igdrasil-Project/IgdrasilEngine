@@ -1,3 +1,5 @@
+using IgdrasilEngine.Engine.IO;
+
 namespace IgdrasilEngine.Editor.Tools;
 
 public sealed class AssetImportResult
@@ -12,4 +14,5 @@ public sealed class AssetImportResult
     public object? Asset { get; }
     public string Name { get; }
     public string Type { get; }
+    public ShaderCompilationMode ShaderCompilation { get; init; }
 }

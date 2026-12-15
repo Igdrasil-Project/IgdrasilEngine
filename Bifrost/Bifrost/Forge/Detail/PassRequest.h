@@ -5,6 +5,7 @@
 #include "../RenderPassOptions.h"
 #include "GpuPassSection.h"
 #include <memory>
+namespace bifrost { class Buffer; }
 namespace bifrost::forge::detail
 {
     struct RenderTargetState;
@@ -21,6 +22,7 @@ namespace bifrost::forge::detail
         std::shared_ptr<TextureState> inputColor, inputDepth, inputIds;
         uint32_t outputIndex = 0, groupsX = 1, groupsY = 1, groupsZ = 1;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
+        std::shared_ptr<Buffer> storage;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         std::string gpuName;
         std::vector<GpuPassSection> gpuSections;

@@ -10,7 +10,7 @@ async function start(context) {
   client = new LanguageClient('rune', 'Rune Language Server', { command, args }, {
     workspaceFolder: vscode.workspace.workspaceFolders?.[0],
     documentSelector: [{ language: 'rune', scheme: 'file' }, { language: 'rune', scheme: 'untitled' }, { language: 'scroll', scheme: 'file' }, { language: 'scroll', scheme: 'untitled' }],
-    synchronize: { configurationSection: 'rune', fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{rune,shader,scroll,png,jpg,jpeg,bmp,hdr,tga}') },
+    synchronize: { configurationSection: 'rune', fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{rune,runemodule,runebase,shader,scroll,png,jpg,jpeg,bmp,hdr,tga}') },
     initializationOptions: {
       autoDownloadTools: config.get('autoDownloadTools'), toolchainCachePath: config.get('toolchainCachePath'),
       slangCompilerPath: config.get('slangCompilerPath'), slangDiagnostics: config.get('slangDiagnostics'),

@@ -13,15 +13,15 @@ public static class RuneGrammarGenerator
         object Match(string expression,string name)=>new {match=expression,name};
         var grammar=new
         {
-            name="Rune",scopeName="source.rune",fileTypes=new[]{"rune"},patterns=new object[]
+            name="Rune",scopeName="source.rune",fileTypes=new[]{"rune","runemodule","runebase"},patterns=new object[]
             {
                 new {name="comment.line.double-slash.rune",begin="//",end="$"},
                 new {name="comment.block.rune",begin="/\\*",end="\\*/"},
-                new {name="meta.stage.rune",contentName="meta.embedded.block.slang",begin="\\b(Vertex|Fragment|Geometry|Compute)\\s*(=)\\s*(\"\"\")\\s*(?://.*)?$",end="^\\s*(\"\"\")\\s*(?://.*)?$",
+                new {name="meta.stage.rune",contentName="meta.embedded.block.slang",begin="\\b(Vertex|Fragment|Geometry|Compute|Source)\\s*(=)\\s*(\"\"\")\\s*(?://.*)?$",end="^\\s*(\"\"\")\\s*(?://.*)?$",
                     beginCaptures=new Dictionary<string,object> { ["1"]=new {name="storage.type.stage.rune"},["2"]=new {name="keyword.operator.assignment.rune"},["3"]=new {name="punctuation.definition.embedded.begin.rune"} },
                     endCaptures=new Dictionary<string,object> { ["1"]=new {name="punctuation.definition.embedded.end.rune"} },
                     patterns=new object[] {Match(@"\bRune[A-Za-z0-9_]*\b","support.function.rune"),new {include="source.slang"}} },
-                new {match="\\b(Shader|RenderTarget|Pass)\\s+(\"[^\"]*\")",captures=new Dictionary<string,object> { ["1"]=new {name="keyword.declaration.rune"},["2"]=new {name="entity.name.type.rune"} }},
+                new {match="\\b(Shader|Module|RenderTarget|Pass|Import|Extends|Requires|Implements|Dispatch)\\s+(\"[^\"]*\")",captures=new Dictionary<string,object> { ["1"]=new {name="keyword.declaration.rune"},["2"]=new {name="entity.name.type.rune"} }},
                 new {match="\\b(InputTexture)\\s+([A-Za-z_]\\w*)\\s+(\"[^\"]*\")\\s+([A-Za-z_]\\w*|[0-9]+)",captures=new Dictionary<string,object> { ["1"]=new {name="keyword.control.resource.rune"},["2"]=new {name="variable.other.property.rune"},["3"]=new {name="variable.other.resource.rune"},["4"]=new {name="variable.other.attachment.rune"} }},
                 new {match="(\\[)\\s*([A-Za-z_][A-Za-z0-9_]*)",captures=new Dictionary<string,object> { ["1"]=new {name="punctuation.definition.attribute.rune"},["2"]=new {name="entity.other.attribute-name.rune"} }},
                 new {match="\\b(InputTexture)\\s+([A-Za-z_]\\w*)\\s+(\"[^\"]*\")\\s+([A-Za-z_]\\w*|[0-9]+)",captures=new Dictionary<string,object> { ["1"]=new {name="keyword.control.resource.rune"},["2"]=new {name="variable.other.property.rune"},["3"]=new {name="variable.other.resource.rune"},["4"]=new {name="variable.other.attachment.rune"} }},
@@ -41,8 +41,8 @@ public static class RuneGrammarGenerator
             autoClosingPairs=new object[]{new {open="{",close="}"},new {open="[",close="]"},new {open="(",close=")"}},
             surroundingPairs=new[]{new[]{"{","}"},new[]{"[","]"},new[]{"(",")"}},
             indentationRules=new {increaseIndentPattern="^.*\\{[^}]*$",decreaseIndentPattern="^\\s*\\}"},
-            folding=new {markers=new {start="^\\s*(?://\\s*#?region\\b|(?:Vertex|Fragment|Geometry|Compute)\\s*=\\s*\"\"\")",end="^\\s*(?://\\s*#?endregion\\b|\"\"\")"}},
-            onEnterRules=new object[]{new {beforeText="^\\s*(Vertex|Fragment|Geometry|Compute)\\s*=\\s*\"\"\"\\s*$",action=new {indent="indent"}}}
+            folding=new {markers=new {start="^\\s*(?://\\s*#?region\\b|(?:Vertex|Fragment|Geometry|Compute|Source)\\s*=\\s*\"\"\")",end="^\\s*(?://\\s*#?endregion\\b|\"\"\")"}},
+            onEnterRules=new object[]{new {beforeText="^\\s*(Vertex|Fragment|Geometry|Compute|Source)\\s*=\\s*\"\"\"\\s*$",action=new {indent="indent"}}}
         };
         var options=new JsonSerializerOptions {WriteIndented=true};
         File.WriteAllText(Path.Combine(directory,"rune.tmLanguage.json"),JsonSerializer.Serialize(grammar,options)+"\n");

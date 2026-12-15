@@ -184,6 +184,23 @@ exports.run = async () => {
   assert.equal(vscode.languages.getDiagnostics(demoScroll.uri).length, 0);
   console.log('VSCODE_NESTED_SCROLL_DEMO_OK');
   console.log('VSCODE_SCROLL_OK: association, Rune-driven Enum completion, definition, hover, unsaved diagnostics');
+  const timingFile = path.join(path.dirname(file), 'frame-time-ide-test.rune');
+  const timingSource = source.replace('return mul(RuneProjection,float4(uv,0,1))*Gain;',
+    'return float4(RuneTime, RuneDeltaTime, float(RuneFrameIndex), 1);');
+  fs.writeFileSync(timingFile, timingSource);
+  const timingDocument = await vscode.workspace.openTextDocument(timingFile);
+  await vscode.window.showTextDocument(timingDocument);
+  const clockPosition = timingDocument.positionAt(timingSource.indexOf('RuneTime') + 2);
+  await until(async () => {
+    const value = await vscode.commands.executeCommand('vscode.executeHoverProvider', timingDocument.uri, clockPosition);
+    return value?.some(item => item.contents.some(content => String(content.value || content).includes('RuneTime')));
+  }, 'Rune frame time hover');
+  const completionPosition = timingDocument.positionAt(timingSource.indexOf('RuneFrameIndex'));
+  await until(async () => {
+    const value = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', timingDocument.uri, completionPosition);
+    return value?.items?.some(item => (typeof item.label === 'string' ? item.label : item.label.label) === 'RuneFrameIndex');
+  }, 'Rune frame index completion');
+  console.log('VSCODE_RUNE_FRAME_TIME_OK');
   console.log('VSCODE_ACTUAL_EXTENSION_HOST_OK: association, completion, hover, symbols, definition, references, applied rename, applied formatting, mapped diagnostics, editing recovery');
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 };

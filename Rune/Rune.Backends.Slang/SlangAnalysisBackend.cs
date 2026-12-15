@@ -38,8 +38,9 @@ public sealed class SlangAnalysisBackend(string compilerPath="slangc",TimeSpan? 
             var isolated=new RuneShaderDefinition(definition.Name,definition.Properties,definition.Bindings,
                 [new ShaderPassDefinition(pass.Name,[stage],pass.RenderState,pass.Execution)],definition.RenderTargets);
             var canonical=isolated.ToEditable(definition.Name ?? "Rune");
-            var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(syntax.Source.Document+"\n"+canonical+"\n"+stage.SourcePath)));
-            var cacheable=stage.SourcePath is null && !Regex.IsMatch(canonical,@"\b(import|include|__FILE__|__LINE__|__DATE__|__TIME__)\b");
+            var modules = string.Join('\n', definition.Modules.Select(module => $"{module.Name}\n{module.Document}\n{module.Code}"));
+            var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(syntax.Source.Document+"\n"+canonical+"\n"+stage.SourcePath+"\n"+modules)));
+            var cacheable=stage.SourcePath is null && !Regex.IsMatch(canonical + "\n" + modules,@"\b(import|include|__FILE__|__LINE__|__DATE__|__TIME__)\b");
             if(cacheable && _validStages.Contains(key)) continue;
             RuneStageSourceMap? mapping=stage.SourceMap;
             if(mapping is null && stage.SourcePath is { } path && stage.Code is { } externalCode)
@@ -48,7 +49,7 @@ public sealed class SlangAnalysisBackend(string compilerPath="slangc",TimeSpan? 
             {
                 var request=new ShaderCompilationRequest(new("Vulkan",ShaderArtifactFormat.SpirV),
                     new(stage.Type,ShaderSourceLanguage.Rune,"main",null,canonical) {SourceMap=mapping,IsGenerated=stage.IsGenerated},pass.Name)
-                    {UseForgeParameters=true,PassName=pass.Name};
+                    {UseForgeParameters=true,PassName=pass.Name,RuneModules=definition.Modules};
                 var lowered=new RuneSemanticToSlangLowerer().Lower(request); mapping=lowered.Stage.SourceMap;
                 var result=compiler.Compile(request.WithStage(lowered.Stage),cancellationToken);
                 foreach(var warning in result.Warnings) diagnostics.AddRange(SlangDiagnosticMapper.Map(warning,syntax.Source,mapping,RuneDiagnosticSeverity.Warning));

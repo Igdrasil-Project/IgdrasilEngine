@@ -95,6 +95,7 @@ public sealed partial class SceneRenderer
                     else effect.Parameters.SetTexture(property,_optionalZero);
                 }
             }
+            registration.PrepareInputs?.Invoke(frame, targets.Scene, view);
             var schedule = new ForgeRenderSchedule();
             schedule.Submit(new(key,effect,[]) { Targets = bindings, WindowTarget = destination });
             string Resource(string name) => name switch

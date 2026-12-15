@@ -9,26 +9,34 @@ namespace IgdrasilEngine.Engine.Bifrost.Vulkan.Shaders.Compilation;
 internal sealed class VulkanShaderDiskCache(string? directory)
 {
     private IEnumerable<string> Directories => directory is not null ? [Path.GetFullPath(directory)] :
-        [Path.Combine(AppContext.BaseDirectory,".cache","igdrasil-shaders-v1"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"IgdrasilEngine","Shaders-v1")];
+        [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IgdrasilEngine", "Shaders-v1"),
+            Path.Combine(AppContext.BaseDirectory, ".cache", "igdrasil-shaders-v1")
+        ];
 
     internal static string? Key(ShaderCompilationRequest request, string compiler)
     {
-        // Until include dependency tracking is available, these requests deliberately bypass persistent caching.
-        if (request.Target.EmitDebugInformation || request.IncludeDirectories.Count != 0 || !string.IsNullOrWhiteSpace(request.SourcePath)) return null;
+        if (request.Target.EmitDebugInformation || !File.Exists(compiler)) return null;
         try
         {
-            var source = !string.IsNullOrWhiteSpace(request.SourcePath) && File.Exists(request.SourcePath)
-                ? File.ReadAllText(request.SourcePath) : request.SourceCode;
-            if (string.IsNullOrWhiteSpace(source) || Regex.IsMatch(source,@"#\s*(include|import)\b|\b(import|__FILE__|__DATE__|__TIME__)\b",RegexOptions.IgnoreCase)) return null;
-            if (!File.Exists(compiler))
-                compiler = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-                    .Select(root => Path.Combine(root.Trim('"'),compiler)).FirstOrDefault(File.Exists) ?? "";
-            if (!File.Exists(compiler)) return null;
+            var sourcePath = request.SourcePath;
+            var readsFile = !string.IsNullOrWhiteSpace(sourcePath) && File.Exists(sourcePath);
+            var fileContents = readsFile ? File.ReadAllBytes(sourcePath!) : null;
+            var source = fileContents is not null ? Encoding.UTF8.GetString(fileContents) : request.SourceCode;
+            if (string.IsNullOrWhiteSpace(source)) return null;
+
+            // Search directories only affect stages that resolve external source or inspect the environment.
+            var preprocessedSource = Regex.Replace(source, @"\\\r?\n", "");
+            if (Regex.IsMatch(preprocessedSource,
+                    @"\b(include|include_next|__include|import|__import|__has_include(?:_next)?|__FILE__|__DATE__|__TIME__|__TIMESTAMP__)\b|##",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+
             compiler = Path.GetFullPath(compiler);
-            var key = new StringBuilder("Igdrasil-Slang-v1\n");
+            var key = new StringBuilder("Igdrasil-Slang-v2\n");
             key.AppendLine(request.Stage.Type.ToString()).AppendLine(request.EntryPoint).AppendLine(request.Target.Profile)
                 .AppendLine(request.Target.Optimize.ToString()).AppendLine(request.Target.PreferredFormat.ToString())
-                .AppendLine(request.SourcePath).AppendLine(source);
+                .AppendLine(readsFile ? Path.GetFullPath(sourcePath!) : null)
+                .AppendLine(Convert.ToHexString(SHA256.HashData(fileContents ?? Encoding.UTF8.GetBytes(source))));
             // Fingerprint the installed toolchain without reading hundreds of MiB of DLLs on every startup.
             var bin = Path.GetDirectoryName(compiler)!; var lib = Path.GetFullPath(Path.Combine(bin,"..","lib"));
             var files = new List<string> { compiler };

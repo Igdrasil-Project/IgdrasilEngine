@@ -1,6 +1,7 @@
 #pragma once
 #include "Texture.h"
 #include <array>
+namespace bifrost { class Buffer; }
 namespace bifrost::forge
 {
     namespace detail { struct MaterialState; }
@@ -10,6 +11,7 @@ namespace bifrost::forge
         friend class RenderContext; friend class Frame;
         std::shared_ptr<detail::MaterialState> _state;
     public:
+        void SetStorageBuffer(std::shared_ptr<Buffer> buffer);
         void SetParameters(const uint8_t* data, size_t length);
         void SetTextureParameter(uint32_t index, const Texture* texture);
         Material() = default;

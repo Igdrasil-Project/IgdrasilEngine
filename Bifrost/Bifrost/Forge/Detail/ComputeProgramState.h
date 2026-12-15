@@ -3,6 +3,7 @@
 #include <vector>
 #include "DeviceState.h"
 namespace bifrost { class Shader; class ComputePipeline; }
+namespace bifrost { class Buffer; }
 namespace bifrost::forge::detail
 {
     struct TextureState;
@@ -10,6 +11,7 @@ namespace bifrost::forge::detail
     {
         std::shared_ptr<DeviceState> owner;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
+        std::shared_ptr<Buffer> storage;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         Shader* shader = nullptr;
         ComputePipeline* pipeline = nullptr;

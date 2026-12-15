@@ -87,7 +87,10 @@ namespace bifrost::forge::detail
                 resource.pool=&device.CreateDescriptorPool(p);
             }
             if (!resource.set) resource.set=&resource.pool->Allocate(*owner->sceneBindings);
-            SceneUniforms data{}; data.inverseView=InverseView(pass.view.view); data.ambient=lighting.ambient; data.lightCount[0]=uint32_t(lighting.lights.size());
+            SceneUniforms data{}; data.inverseView=InverseView(pass.view.view); data.ambient=lighting.ambient; data.lightCount=uint32_t(lighting.lights.size());
+            data.time = frameTime;
+            data.deltaTime = frameDeltaTime;
+            data.frameIndex = shaderFrameIndex;
             const auto& inverse=data.inverseView.values;
             if (inverse[15] == 0) throw std::invalid_argument("Scene camera position must be finite.");
             data.cameraPosition={inverse[12]/inverse[15],inverse[13]/inverse[15],inverse[14]/inverse[15],0};

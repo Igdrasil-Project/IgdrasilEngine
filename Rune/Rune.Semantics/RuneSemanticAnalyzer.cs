@@ -34,17 +34,17 @@ public static class RuneSemanticAnalyzer
         {
             Duplicates(pass.Stages.Select(stage=>stage.Type.ToString()),"shader stage");
             var compute=pass.Execution?.Draw==ShaderPassDrawMode.Compute || pass.Stages.Any(stage=>stage.Type==ShaderType.ComputeShader);
-            if(compute ? pass.Stages.Count!=1 || pass.Stages[0].Type!=ShaderType.ComputeShader :
-                !pass.Stages.Any(stage=>stage.Type==ShaderType.VertexShader) || !pass.Stages.Any(stage=>stage.Type==ShaderType.FragmentShader))
+            if(!definition.IsAbstract && (compute ? pass.Stages.Count!=1 || pass.Stages[0].Type!=ShaderType.ComputeShader :
+                !pass.Stages.Any(stage=>stage.Type==ShaderType.VertexShader) || !pass.Stages.Any(stage=>stage.Type==ShaderType.FragmentShader)))
                 Error("RUNE2005","Pass requires a compute stage or vertex and fragment stages.",pass.Name ?? "");
         }
-        if(definition.RenderTargets.Count>0 || definition.Passes.Any(pass=>pass.Execution is not null))
+        if(!definition.IsAbstract && (definition.RenderTargets.Count>0 || definition.Passes.Any(pass=>pass.Execution is not null)))
             try { _=new ForgeRenderPipelinePlan(definition); }
             catch(Exception error) when(error is ArgumentException or InvalidOperationException or NotSupportedException)
             { Error("RUNE2100",error.Message,definition.RenderTargets.FirstOrDefault(target=>error.Message.Contains(target.Name,StringComparison.Ordinal))?.Name ?? definition.Passes.FirstOrDefault()?.Name ?? ""); }
         foreach(var external in definition.RenderTargets.Where(target=>target.External))
             diagnostics.Add(new("RUNE2200",RuneDiagnosticSeverity.Information,$"External '{external.Name}' is supplied by the caller; dimensions and actual attachments are validated at runtime.",syntax.Source.Document,Locate(external.Name)));
-        if(!diagnostics.Any(item=>item.Severity==RuneDiagnosticSeverity.Error)) diagnostics.AddRange(RuneDescriptorAnalyzer.Analyze(syntax));
+        if(!definition.IsAbstract && !diagnostics.Any(item=>item.Severity==RuneDiagnosticSeverity.Error)) diagnostics.AddRange(RuneDescriptorAnalyzer.Analyze(syntax));
         return diagnostics.AsReadOnly();
     }
 }

@@ -313,6 +313,24 @@ Native static_assert и тест SPIR-V member decorations проверяют la
 
 Scope, After и External On описаны в [расписании Pass](../forge/scheduling/).
 
+## Время кадра Forge
+
+| Параметр Slang | Значение |
+| --- | --- |
+| `float RuneTime` | Секунды по монотонным часам с первого полученного кадра текущего окна Forge |
+| `float RuneDeltaTime` | Секунды между получением текущего и предыдущего кадров |
+| `uint RuneFrameIndex` | Индекс полученного кадра, начиная с нуля |
+
+На первом кадре все три значения равны нулю. Forge фиксирует их один раз,
+поэтому vertex, fragment и compute получают одинаковые значения во всех
+проходах кадра. Полученный и отменённый кадр тоже учитывается. При временной
+приостановке рендера следующее значение `RuneDeltaTime` включает паузу.
+
+Можно обращаться напрямую или объявить алиасы `Engine Time -> Seconds`,
+`Engine DeltaTime -> Step` и `Engine FrameIndex -> Frame` в блоке `Bindings`.
+Для времени физической симуляции передавайте отдельный параметр материала.
+Для точного счётчика кадров используйте `RuneFrameIndex`.
+
 ## Scene lighting built-ins
 
 Forge также предоставляет RuneLights (StructuredBuffer<RuneLightData>),

@@ -23,7 +23,7 @@ internal static class RuneDescriptorAnalyzer
             try
             {
                 emitted=new RuneSemanticToSlangLowerer().Lower(new(new("Vulkan",ShaderArtifactFormat.SpirV),
-                    new(stage.Type,ShaderSourceLanguage.Rune,"main",null,isolated.ToEditable(definition.Name ?? "Rune"))) {UseForgeParameters=true,PassName=pass.Name}).Stage.Code;
+                    new(stage.Type,ShaderSourceLanguage.Rune,"main",null,isolated.ToEditable(definition.Name ?? "Rune"))) {UseForgeParameters=true,PassName=pass.Name,RuneModules=definition.Modules}).Stage.Code;
             }
             catch(Exception error) when(error is ArgumentException or FormatException or NotSupportedException or ShaderCompilationException) { }
             if(emitted is null) continue;

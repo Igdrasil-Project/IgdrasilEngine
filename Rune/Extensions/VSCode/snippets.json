@@ -1,4 +1,17 @@
 {
+  "Forge volume input properties": {
+    "prefix": "rune-volume-inputs",
+    "body": [
+      "UInt VolumeDepthEncoding = 0",
+      "UIntTexture2D VolumeIntervals0 = \"\"",
+      "UIntTexture2D VolumeIntervals1 = \"\"",
+      "UIntTexture2D VolumeIntervals2 = \"\"",
+      "UIntTexture2D VolumeIntervals3 = \"\"",
+      "UIntTexture2D VolumeIntervals4 = \"\"",
+      "UIntTexture2D VolumeDescriptors = \"\""
+    ],
+    "description": "Place in Properties. Use InputDepth on a scheduled pass or DepthTexture On on a manually drawn pass."
+  },
   "Optional attachment input": {
     "prefix": "rune-input-texture",
     "body": ["InputTexture ${1:Normals} \"${2:Scene}\" ${3:Normal} Optional ${4:HasNormals} Sampler ${5:Nearest} ${6:ClampToEdge} ${7:ClampToEdge}"],

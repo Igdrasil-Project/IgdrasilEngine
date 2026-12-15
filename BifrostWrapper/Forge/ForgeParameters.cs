@@ -11,7 +11,8 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public sealed class ForgeParameters : IDisposable
 {
     private readonly Action _checkOwner, _checkDispose;
-    private readonly Action<ForgeTexture> _validateTexture;
+    private readonly Action<ForgeObject> _validateResource;
+    internal ForgeStorageBuffer? StorageBuffer { get; private set; }
     private byte[] _data;
     private ForgeTexture?[] _textures;
     private bool[] _textureAssigned;
@@ -28,9 +29,9 @@ public sealed class ForgeParameters : IDisposable
     public ForgeParameters(IEnumerable<ShaderPropertyDefinition> properties)
         : this(new ForgeParameterLayout(properties),() => { },texture => texture.CheckUsable(),() => { }) { }
 
-    internal ForgeParameters(ForgeParameterLayout layout, Action check, Action<ForgeTexture> validateTexture, Action checkDispose)
+    internal ForgeParameters(ForgeParameterLayout layout, Action check, Action<ForgeObject> validateResource, Action checkDispose)
     {
-        Layout = layout; _checkOwner = check; _checkDispose = checkDispose; _validateTexture = validateTexture;
+        Layout = layout; _checkOwner = check; _checkDispose = checkDispose; _validateResource = validateResource;
         _data = new byte[layout.ByteSize]; _textures = new ForgeTexture?[layout.TextureCount]; _textureAssigned = new bool[layout.TextureCount];
         foreach (var property in layout.Properties)
         {
@@ -118,7 +119,15 @@ public sealed class ForgeParameters : IDisposable
         ForgeTexture? retained = null;
         if (texture is not null)
         {
-            _validateTexture(texture);
+            _validateResource(texture);
+            var expectedKind = entry.Property.Type switch
+            {
+                ShaderPropertyType.Texture3D => ForgeTextureKind.Texture3D,
+                ShaderPropertyType.TextureCube => ForgeTextureKind.TextureCube,
+                _ => ForgeTextureKind.Texture2D
+            };
+            if (texture.Kind != expectedKind)
+                throw new ArgumentException($"Texture dimension does not match property '{name}'.");
             var unsigned = texture.ColorFormat is ForgeRenderTargetColorFormat.R32Uint or ForgeRenderTargetColorFormat.Rg32Uint or ForgeRenderTargetColorFormat.Rgba32Uint;
             if (unsigned != (entry.Property.Type == ShaderPropertyType.UIntTexture2D) || texture.ColorFormat == ForgeRenderTargetColorFormat.None)
                 throw new ArgumentException($"Texture numeric type does not match property '{name}'.");
@@ -131,14 +140,14 @@ public sealed class ForgeParameters : IDisposable
     private static ForgeTexture Retain(ForgeTexture texture)
     {
         texture.CheckUsable(); ForgeNative.Check(ForgeNative.RetainTexture(texture.Handle,out var result));
-        return new ForgeTexture(result,texture.Context!,texture.IsReadOnlyDefault);
+        return new ForgeTexture(result, texture.Context!, texture.IsReadOnlyDefault, texture.Kind);
     }
     /// <summary>Resolves unassigned sampled-texture defaults through the application's asset loader. Returned source handles remain loader-owned.</summary>
     /// <param name="loader">Loads a path or asset identifier declared as the property's default.</param>
     public void LoadTextures(Func<string,ForgeTexture> loader)
     {
         Check(); ArgumentNullException.ThrowIfNull(loader);
-        foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D))
+        foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube))
         {
             var entry = Layout.FindTexture(property.Name); var path = (string)property.CreateDefaultValue()!;
             if (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path))
@@ -156,15 +165,30 @@ public sealed class ForgeParameters : IDisposable
             using var texture = context.GetDefaultTexture(name); SetTexture(property.Name,texture);
         }
     }
-    internal void ValidateTextures()
+    /// <summary>Retains the storage buffer bound to a Rune StorageBuffer property.</summary>
+    public void SetStorageBuffer(string name, ForgeStorageBuffer buffer)
     {
         Check();
-        foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D))
+        ArgumentNullException.ThrowIfNull(buffer);
+        _ = Layout.Find(name, ShaderPropertyType.StorageBuffer);
+        _validateResource(buffer);
+        var retained = buffer.Retain();
+        StorageBuffer?.Dispose();
+        StorageBuffer = retained;
+        Changed();
+    }
+
+    internal void ValidateResources()
+    {
+        Check();
+        if (Layout.StorageName is { } storageName && StorageBuffer is null)
+            throw new InvalidOperationException($"StorageBuffer property '{storageName}' is unbound.");
+        foreach (var property in Layout.Properties.Where(property => property.Type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube))
         {
             var entry = Layout.FindTexture(property.Name); var path = (string)property.CreateDefaultValue()!;
             if(_textures[entry.Texture] is null && property.Type==ShaderPropertyType.Texture2D)
                 property.Metadata.ValidateTexture(ForgeRenderTargetColorFormat.Rgba8,1);
-            if ((property.Type == ShaderPropertyType.UIntTexture2D && _textures[entry.Texture] is null) || (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path)))
+            if ((property.Type != ShaderPropertyType.Texture2D && _textures[entry.Texture] is null) || (!_textureAssigned[entry.Texture] && path.Length != 0 && !IsDefaultTexture(path)))
                 throw new InvalidOperationException($"Texture property '{property.Name}' default '{path}' is not loaded. Use SetTexture or LoadTextures.");
         }
     }
@@ -172,16 +196,38 @@ public sealed class ForgeParameters : IDisposable
     {
         Check(); source.Check();
         if (!Layout.Properties.SequenceEqual(source.Layout.Properties)) throw new ArgumentException("Parameter schemas differ.");
+        ForgeStorageBuffer? storage = null;
         var copies = new ForgeTexture?[_textures.Length];
-        try { for (var index = 0; index < copies.Length; index++) if (source._textures[index] is { } texture) { _validateTexture(texture); copies[index] = Retain(texture); } }
-        catch { foreach (var texture in copies) texture?.Dispose(); throw; }
+        try
+        {
+            for (var index = 0; index < copies.Length; index++)
+            {
+                if (source._textures[index] is not { } texture) continue;
+                _validateResource(texture);
+                copies[index] = Retain(texture);
+            }
+            if (source.StorageBuffer is { } buffer)
+            {
+                _validateResource(buffer);
+                storage = buffer.Retain();
+            }
+        }
+        catch
+        {
+            foreach (var texture in copies) texture?.Dispose();
+            throw;
+        }
+        StorageBuffer?.Dispose();
+        StorageBuffer = storage;
         foreach (var texture in _textures) texture?.Dispose();
         _textures = copies; source._textureAssigned.CopyTo(_textureAssigned,0); source._data.CopyTo(_data,0); Changed();
     }
-    /// <summary>Releases retained texture handles. Materials and pipelines dispose their owned collections automatically.</summary>
+    /// <summary>Releases retained texture and buffer handles. Materials and pipelines dispose their owned collections automatically.</summary>
     public void Dispose()
     {
         if (_disposed) return; _checkDispose();
-        foreach (var texture in _textures) texture?.Dispose(); _disposed = true;
+        foreach (var texture in _textures) texture?.Dispose();
+        StorageBuffer?.Dispose();
+        _disposed = true;
     }
 }

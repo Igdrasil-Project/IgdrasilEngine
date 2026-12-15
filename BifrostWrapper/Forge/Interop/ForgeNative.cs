@@ -125,6 +125,16 @@ internal static unsafe class ForgeNative
     internal static extern int CreateMesh(ForgeSafeHandle context, ForgeVertex* vertices, ulong vertexCount, uint* indices, ulong indexCount, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateTexture", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateTexture(ForgeSafeHandle context, uint width, uint height, int srgb, byte* pixels, ulong length, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeCreateStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateStorageBuffer(ForgeSafeHandle context, uint* words, ulong count, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeRetainStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int RetainStorageBuffer(ForgeSafeHandle storage, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeSetMaterialStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetMaterialStorageBuffer(ForgeSafeHandle material, ForgeSafeHandle buffer);
+    [DllImport(Library, EntryPoint = "bfForgeSetComputeStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetComputeStorageBuffer(ForgeSafeHandle program, ForgeSafeHandle buffer);
+    [DllImport(Library, EntryPoint = "bfForgeCreateLayeredTexture", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateLayeredTexture(ForgeSafeHandle context, uint width, uint height, uint depth, uint kind, int srgb, byte* pixels, ulong length, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeUpdateTexture", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int UpdateTexture(ForgeSafeHandle texture, uint width, uint height, int srgb, byte* pixels, ulong length);
     [DllImport(Library, EntryPoint = "bfForgeCreateExternalTexture", CallingConvention = Convention, ExactSpelling = true)]

@@ -11,7 +11,12 @@ public final class RuneServerDescriptor extends ProjectWideLspServerDescriptor {
     private final com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport semanticTokens = new RuneSemanticTokensSupport();
     public RuneServerDescriptor(Project project) { super(project, "Rune"); }
     @Override public com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport getLspSemanticTokensSupport() { return semanticTokens; }
-    @Override public boolean isSupportedFile(VirtualFile file) { return "rune".equalsIgnoreCase(file.getExtension()) || "scroll".equalsIgnoreCase(file.getExtension()); }
+    static boolean supports(VirtualFile file) {
+        var extension = file.getExtension();
+        return "rune".equalsIgnoreCase(extension) || "runebase".equalsIgnoreCase(extension) ||
+            "runemodule".equalsIgnoreCase(extension) || "scroll".equalsIgnoreCase(extension);
+    }
+    @Override public boolean isSupportedFile(VirtualFile file) { return supports(file); }
     @Override public String getLanguageId(VirtualFile file) { return "scroll".equalsIgnoreCase(file.getExtension()) ? "scroll" : "rune"; }
     @Override public GeneralCommandLine createCommandLine() {
         var state=RuneSettings.getInstance().getState();

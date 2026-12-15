@@ -8,7 +8,7 @@ namespace IgdrasilEngine.RuneTooling.Syntax;
 public static class RuneLanguageFacts
 {
     public static readonly string[] Stages=["Vertex","Fragment","Geometry","Compute"];
-    public static readonly string[] ShaderMembers=["Properties","Bindings","RenderTarget","Pass"];
+    public static readonly string[] ShaderMembers=["Properties","Bindings","RenderTarget","Pass","Import","Requires","Implements","Dispatch","Add","Override","Replace","Remove","Extend"];
     public static readonly string[] PropertyTypes=Enum.GetNames<ShaderPropertyType>().Concat(["float2","float3","float4","Color","Sampler2D","Texture","Texture2DUInt","float2x2","float3x3","float4x4","Matrix"]).ToArray();
     public static readonly string[] TargetMembers=["ColorNames","Size","Scale","ColorFormats","DepthFormat","Samples","Storage","External"];
     public static readonly string[] PassMembers=["InputTexture","ColorAttachment","Scope","After","Target","Order","Draw","InputColor","InputDepth","InputIds","OutputColor","Threads","Dispatch","ColorLoad","DepthLoad","StencilLoad","ColorStore","DepthStore","StencilStore","ClearDepth","ClearStencil","DepthTest","DepthWrite","DepthCompare","DepthTexture","ColorAttachments","Samples","DepthBounds","DepthBoundsTest","StencilTest","Stencil",..Stages];
@@ -27,7 +27,7 @@ public static class RuneLanguageFacts
         ["Sampler"]=Enum.GetNames<ForgeSamplerFilter>().Concat(Enum.GetNames<ForgeSamplerAddressMode>()).ToArray()
         ,["Sampler"]=Enum.GetNames<ForgeSamplerFilter>().Concat(Enum.GetNames<ForgeSamplerAddressMode>()).ToArray()
     };
-    public static IReadOnlyList<string> Keywords { get; }=new[]{"Shader","transpose","Optional","Sampler","UInt"}.Concat(ShaderMembers).Concat(TargetMembers).Concat(PassMembers).Concat(StencilMembers).Concat(BindingKinds).Distinct().ToArray();
+    public static IReadOnlyList<string> Keywords { get; }=new[]{"Shader","Abstract","Extends","Module","Source","As","With","At","Takes","Returns","Calls","transpose","Optional","Sampler","UInt"}.Concat(ShaderMembers).Append("InstanceProperties").Concat(TargetMembers).Concat(PassMembers).Concat(StencilMembers).Concat(BindingKinds).Distinct().ToArray();
     public static IReadOnlyDictionary<string,string> Documentation { get; }=new Dictionary<string,string>(StringComparer.Ordinal)
     {
         ["ColorNames"]="Complete ordered, unique target-local identifiers corresponding to ColorFormats and SV_Target locations.",
@@ -37,7 +37,12 @@ public static class RuneLanguageFacts
         ["InputTexture"]="Property \"Target\" Attachment [Optional BoolProperty] [Sampler Filter AddressU AddressV]. Routes an existing typed texture property per pass; missing optional inputs bind typed zero.",
         ["ColorAttachment"]="Index Load Store [UInt] R G B A. Complete ordered per-color load/store/clear overrides, starting at location zero.",
         ["Shader"]="Named Rune shader containing Properties, Bindings, RenderTarget declarations and Pass blocks.",
+        ["Import"]="Links a relative .runemodule file and its dependencies.",
+        ["Extends"]="Inherits a single .rune or .runebase definition.",
+        ["Requires"]="Declares a contract alias and Slang interface: Requires \"Alias\" As \"Interface\".",
+        ["Implements"]="Selects a Slang type for a contract. Dynamic implementations also declare At and an unsigned ID.",
         ["Properties"]="Typed material defaults, shared by graphics and compute passes. Values can be changed by name from C#.",
+        ["InstanceProperties"]="Declares numeric properties and defaults for each instance of a Forge Rune module.",
         ["Bindings"]="Aliases a Property or Engine source into an explicitly named shader identifier.",
         ["RenderTarget"]="Named attachment declaration. External On borrows the target supplied by the caller.",
         ["Pass"]="One graphics/compute stage invocation. After dependencies precede Order; separate camera effects execute in registration order.",
@@ -55,7 +60,7 @@ public static class RuneLanguageFacts
         ["Draw"]="Scene callback, generated Fullscreen triangle, or Compute dispatch.",
         ["Storage"]="Allows compute storage writes to linear, single-sample color attachments.",
         ["Threads"]="Compute local size X Y Z; must agree with any explicit numthreads attribute.",
-        ["Dispatch"]="Auto ceilings output size by Threads; otherwise three fixed group counts.",
+        ["Dispatch"]="In a compute pass, selects Auto or three group counts. At shader scope, builds the dynamic dispatcher for a contract.",
         ["ColorStore"]="Store preserves color for later readers; DontCare makes contents undefined.",
         ["Stencil"]="Stencil state, optionally separated into Front and Back face blocks."
     };

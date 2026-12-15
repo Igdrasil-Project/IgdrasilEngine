@@ -10,8 +10,8 @@ public sealed record ShaderAttributeDescriptor(string Name, ShaderAttributeCateg
         "scalar" => type is ShaderPropertyType.Float or ShaderPropertyType.Double or ShaderPropertyType.Int or ShaderPropertyType.UInt,
         "integer" => type is ShaderPropertyType.Int or ShaderPropertyType.UInt,
         "color" => type is ShaderPropertyType.Vector3 or ShaderPropertyType.Vector4,
-        "texture" => type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D,
-        "floatTexture" => type == ShaderPropertyType.Texture2D,
+        "texture" => type is ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube,
+        "floatTexture" => type is ShaderPropertyType.Texture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube,
         _ => true
     };
 }

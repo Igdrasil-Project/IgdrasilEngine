@@ -9,6 +9,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <EmbeddedResource Include="Forge/Volumes/Shaders/*.rune" LogicalName="Igdrasil.Forge.Volumes.%(Filename).rune" />
+    </ItemGroup>
+
+    <ItemGroup>
       <InternalsVisibleTo Include="IgdrasilProjectTests" />
       <InternalsVisibleTo Include="IgdrasilCompute.Forge" />
     </ItemGroup>

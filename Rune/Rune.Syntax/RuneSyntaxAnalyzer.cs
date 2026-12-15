@@ -9,6 +9,19 @@ public static class RuneSyntaxAnalyzer
     public static RuneSyntaxResult Analyze(RuneSourceText source)
     {
         var lexical=RuneLexer.Scan(source); var diagnostics=lexical.Diagnostics.ToList();
+        if (source.Document.EndsWith(".runemodule", StringComparison.OrdinalIgnoreCase))
+        {
+            RuneModuleSource? module = null;
+            if (diagnostics.Count == 0)
+            {
+                try { module = RuneShaderDefinition.ParseModuleSource(source.Text, source.Document); }
+                catch (FormatException error)
+                {
+                    diagnostics.Add(new("RUNE1100", RuneDiagnosticSeverity.Error, error.Message, source.Document, source.LineRange(0)));
+                }
+            }
+            return new(source, lexical, null, diagnostics.AsReadOnly()) { Module = module };
+        }
         if(diagnostics.Count>0)
         {
             RuneShaderDefinition? partial=null;

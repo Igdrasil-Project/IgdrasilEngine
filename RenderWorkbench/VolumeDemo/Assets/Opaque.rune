@@ -1,0 +1,34 @@
+Shader "Volume Demo Opaque"
+{
+    Properties
+    {
+        Float SurfaceZ = 3.5
+        Float Width = 4
+        Bool Reciprocal = false
+    }
+
+    Pass "Opaque"
+    {
+        DepthTest On
+        DepthWrite On
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position
+            {
+                return mul(RuneProjection, float4(position.x * Width, position.y * 4, -SurfaceZ, 1));
+            }
+        """
+
+        Fragment = """
+            struct Output { float4 Color : SV_Target0; float Depth : SV_Depth; };
+
+            Output main(float4 position : SV_Position)
+            {
+                Output output;
+                output.Color = float4(0.18, 0.21, 0.24, 1);
+                output.Depth = Reciprocal ? SurfaceZ / (1 + SurfaceZ) : position.z;
+                return output;
+            }
+        """
+    }
+}

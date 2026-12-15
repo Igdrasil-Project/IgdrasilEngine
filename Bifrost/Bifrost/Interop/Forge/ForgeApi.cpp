@@ -292,6 +292,25 @@ extern "C"
             return Put(std::make_shared<forge::Texture>(Get<forge::RenderContext>(context)->CreateTexture(data)));
         });
     }
+    int32_t bfForgeCreateLayeredTexture(uint64_t context, uint32_t width, uint32_t height, uint32_t depth, uint32_t kind,
+        int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result)
+    {
+        return Result(result,[&]
+        {
+            const bool cube = kind == 2;
+            const auto slices = cube ? 6u : depth;
+            Require((kind == 1 || cube) && pixels && width && height && depth &&
+                (!cube || (width == height && depth == 1)) &&
+                uint64_t(width)*height <= SIZE_MAX/4/slices && uint64_t(width)*height*slices*4 == length,
+                "Invalid RGBA8 volume or cube texture memory or size.");
+            forge::TextureData data;
+            data.width = width; data.height = height; data.depth = depth; data.srgb = srgb != 0;
+            data.volume = kind == 1; data.cube = cube;
+            data.rgba.assign(pixels, pixels + size_t(length));
+            return Put(std::make_shared<forge::Texture>(Get<forge::RenderContext>(context)->CreateTexture(data)));
+        });
+    }
+
     int32_t bfForgeUpdateTexture(uint64_t texture, uint32_t width, uint32_t height, int32_t srgb, const uint8_t* pixels, uint64_t length)
     {
         return Guard([&]
@@ -454,6 +473,17 @@ extern "C"
     }
     int32_t bfForgeSetMaterialParameters(uint64_t owner, const uint8_t* data, uint32_t length) { return Guard([&] { Get<forge::Material>(owner)->SetParameters(data,length); }); }
     int32_t bfForgeSetComputeParameters(uint64_t owner, const uint8_t* data, uint32_t length) { return Guard([&] { Get<forge::ComputeProgram>(owner)->SetParameters(data,length); }); }
+    int32_t bfForgeCreateStorageBuffer(uint64_t context, const uint32_t* words, uint64_t count, uint64_t* result)
+    {
+        return Result(result,[&] { Require(count <= SIZE_MAX,"Invalid storage buffer size.");
+            return Put(Get<forge::RenderContext>(context)->CreateStorageBuffer(words,size_t(count))); });
+    }
+    int32_t bfForgeRetainStorageBuffer(uint64_t buffer, uint64_t* result)
+    { return Result(result,[&] { return Put(Get<Buffer>(buffer)); }); }
+    int32_t bfForgeSetMaterialStorageBuffer(uint64_t owner, uint64_t buffer)
+    { return Guard([&] { Get<forge::Material>(owner)->SetStorageBuffer(buffer ? Get<Buffer>(buffer) : nullptr); }); }
+    int32_t bfForgeSetComputeStorageBuffer(uint64_t owner, uint64_t buffer)
+    { return Guard([&] { Get<forge::ComputeProgram>(owner)->SetStorageBuffer(buffer ? Get<Buffer>(buffer) : nullptr); }); }
     int32_t bfForgeSetMaterialTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::Material>(owner)->SetTextureParameter(index,value.get()); }); }
     int32_t bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::ComputeProgram>(owner)->SetTextureParameter(index,value.get()); }); }
     int32_t bfForgeDispatchWithIds(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids)

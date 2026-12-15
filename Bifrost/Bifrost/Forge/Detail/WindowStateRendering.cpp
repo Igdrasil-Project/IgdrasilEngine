@@ -131,11 +131,11 @@ namespace bifrost::forge::detail
             if (slot.pool) device.DestroyResource(*slot.pool);
             slot.sets.clear(); slot.descriptorTextures.clear(); slot.descriptorDepthTextures.clear(); slot.descriptorIdTextures.clear();
             slot.descriptorParameterTextures.clear(); slot.descriptorParameters.clear();
-            slot.descriptorParameterSizes.clear();
+            slot.descriptorParameterSizes.clear(); slot.descriptorStorage.clear();
             slot.pool = nullptr; slot.capacity = 1;
             while (slot.capacity < draws.size()) slot.capacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.capacity;
-            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,11 * slot.capacity}};
+            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,11 * slot.capacity}, {DescriptorType::StorageBuffer,slot.capacity}};
             slot.pool = &device.CreateDescriptorPool(p); slot.sets.reserve(slot.capacity);
         }
         slot.descriptorTextures.resize((std::max)(slot.descriptorTextures.size(), draws.size()));
@@ -143,6 +143,7 @@ namespace bifrost::forge::detail
         slot.descriptorIdTextures.resize((std::max)(slot.descriptorIdTextures.size(),draws.size()));
         slot.descriptorParameterTextures.resize((std::max)(slot.descriptorParameterTextures.size(),draws.size()));
         slot.descriptorParameters.resize((std::max)(slot.descriptorParameters.size(),draws.size()),nullptr);
+        slot.descriptorStorage.resize((std::max)(slot.descriptorStorage.size(),draws.size()));
         slot.descriptorParameterSizes.resize((std::max)(slot.descriptorParameterSizes.size(),draws.size()),0);
         while (slot.sets.size() < draws.size()) slot.sets.push_back(&slot.pool->Allocate(*owner->bindings));
         slot.uniforms.reserve(draws.size()); slot.mappedUniforms.reserve(draws.size());
@@ -171,7 +172,7 @@ namespace bifrost::forge::detail
                 auto depthSample = draws[i].depthTexture ? draws[i].depthTexture : draws[i].texture;
                 auto& parameters = PrepareParameters(slot.parameters,i,draws[i].parameters);
                 auto idSample = draws[i].idTexture ? draws[i].idTexture : draws[i].material->fallback;
-                bool changed = slot.descriptorIdTextures[i].lock() != idSample || slot.descriptorTextures[i].lock() != draws[i].texture || slot.descriptorDepthTextures[i].lock() != depthSample || slot.descriptorParameters[i] != &parameters || slot.descriptorParameterSizes[i] != parameters.getProperties().size;
+                bool changed = slot.descriptorStorage[i].owner_before(draws[i].storage) || draws[i].storage.owner_before(slot.descriptorStorage[i]) || slot.descriptorIdTextures[i].lock() != idSample || slot.descriptorTextures[i].lock() != draws[i].texture || slot.descriptorDepthTextures[i].lock() != depthSample || slot.descriptorParameters[i] != &parameters || slot.descriptorParameterSizes[i] != parameters.getProperties().size;
                 for (uint32_t t = 0; t < 8; ++t)
                     changed = changed || slot.descriptorParameterTextures[i][t].lock() != (draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback);
                 if (changed)
@@ -185,7 +186,9 @@ namespace bifrost::forge::detail
                     DescriptorWrite identity = uniform; identity.binding = 12;
                     DescriptorWrite ids{}; ids.binding = 13; ids.images = {{idSample->sampler,idSample->view,ReadLayout(*idSample)}};
                     DescriptorWrite cameraBinding = uniform; cameraBinding.binding = 14;
-                    std::vector<DescriptorWrite> writes{uniform,color,depth,values,identity,ids,cameraBinding};
+                    auto* storage = draws[i].storage ? draws[i].storage.get() : owner->defaultStorage;
+                    DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
+                    std::vector<DescriptorWrite> writes{uniform,color,depth,values,identity,ids,cameraBinding,dataBuffer};
                     for (uint32_t t = 0; t < 8; ++t)
                     {
                         auto texture = draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback;
@@ -196,6 +199,7 @@ namespace bifrost::forge::detail
                     slot.descriptorIdTextures[i] = idSample;
                     slot.descriptorParameters[i] = &parameters;
                     slot.descriptorParameterSizes[i] = parameters.getProperties().size;
+                    slot.descriptorStorage[i] = draws[i].storage;
                 }
                 BufferMemoryBarrier barrier{}; barrier.buffer = slot.uniforms[i]; barrier.size = sizeof(data);
                 barrier.sourceAccess = AccessFlags::HostWrite; barrier.destinationAccess = AccessFlags::UniformRead; host.bufferBarriers.push_back(barrier);

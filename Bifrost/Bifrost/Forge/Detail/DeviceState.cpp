@@ -13,13 +13,17 @@ namespace bifrost::forge::detail
     { if (!device || !graphics) throw std::logic_error("Create a Forge window before creating render resources."); }
     void DeviceState::EnsureParameterDefaults()
     {
-        if (defaultParameters) return;
-        BufferProperties p{}; p.size = 16; p.usage = BufferUsage::Uniform;
-        p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
-        auto& buffer = device->CreateBuffer(p);
-        try { auto& memory = buffer.getMemory(); std::memset(memory.Map(),0,16); memory.Flush(0,16); memory.Unmap(); }
-        catch (...) { device->DestroyResource(buffer); throw; }
-        defaultParameters = &buffer;
+        auto zeroBuffer = [&](BufferUsage usage) -> Buffer*
+        {
+            BufferProperties p{}; p.size = 16; p.usage = usage;
+            p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
+            auto& buffer = device->CreateBuffer(p);
+            try { auto& memory = buffer.getMemory(); std::memset(memory.Map(),0,16); memory.Flush(0,16); memory.Unmap(); }
+            catch (...) { device->DestroyResource(buffer); throw; }
+            return &buffer;
+        };
+        if (!defaultParameters) defaultParameters = zeroBuffer(BufferUsage::Uniform);
+        if (!defaultStorage) defaultStorage = zeroBuffer(BufferUsage::Storage);
     }
     void DeviceState::EnsureSceneLayout()
     {
@@ -42,6 +46,7 @@ namespace bifrost::forge::detail
             p.bindings.push_back({12,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({13,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({14,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
+            p.bindings.push_back({15,DescriptorType::StorageBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             bindings = &device->CreateDescriptorSetLayout(p);
         }
         if (!layout) { PipelineLayoutProperties p{}; p.setLayouts = {bindings}; layout = &device->CreatePipelineLayout(p); }
@@ -60,6 +65,7 @@ namespace bifrost::forge::detail
             for (uint32_t i = 4; i < 12; ++i) p.bindings.push_back({i,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
             p.bindings.push_back({13,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
             p.bindings.push_back({14,DescriptorType::UniformBuffer,1,ShaderStageFlags::Compute});
+            p.bindings.push_back({15,DescriptorType::StorageBuffer,1,ShaderStageFlags::Compute});
             computeBindings = &device->CreateDescriptorSetLayout(p);
         }
         if (!computeLayout) { PipelineLayoutProperties p{}; p.setLayouts = {computeBindings}; computeLayout = &device->CreatePipelineLayout(p); }

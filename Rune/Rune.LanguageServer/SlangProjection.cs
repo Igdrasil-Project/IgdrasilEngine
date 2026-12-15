@@ -1,4 +1,6 @@
+using IgdrasilEngine.Engine.Bifrost.Enums;
 using IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
+using IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 using IgdrasilEngine.Engine.Bifrost.Shaders.Compilation;
 using IgdrasilEngine.Engine.Bifrost.Shaders.Models;
 using IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Lowering;
@@ -28,22 +30,75 @@ internal sealed class SlangProjection
         var pass = syntax.Definition?.Passes.FirstOrDefault(item => item.Name == passSymbol?.Name || item.Name is null && passSymbol?.Name == "Pass");
         var stage = pass?.Stages.FirstOrDefault(item => item.Type.ToString().StartsWith(stageSymbol?.Name ?? "!", StringComparison.Ordinal) && !item.IsGenerated);
         var prefix = "";
-        if (includePreamble && pass is not null && stage is not null)
+        var suffix = "";
+        if (includePreamble && syntax.Module is { } module)
+        {
+            var namespaces = module.Name.Split('/');
+            prefix = ModulePreamble(syntax, body, module) + string.Concat(namespaces.Select(name => $"namespace {name} {{\n"));
+            suffix = "\n" + string.Concat(namespaces.Select(_ => "}\n"));
+        }
+        else if (includePreamble && pass is not null && stage is not null)
         {
             var definition = syntax.Definition!;
-            var isolated = new IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax.RuneShaderDefinition(definition.Name, definition.Properties, definition.Bindings, [pass], definition.RenderTargets);
-            var request = new ShaderCompilationRequest(new("Vulkan", ShaderArtifactFormat.SpirV), new(stage.Type, ShaderSourceLanguage.Rune, "main", null, isolated.ToEditable(definition.Name ?? "Rune"))) { UseForgeParameters = true, PassName = pass.Name };
+            var isolated = new RuneShaderDefinition(definition.Name, definition.Properties, definition.Bindings, [pass], definition.RenderTargets);
+            var request = new ShaderCompilationRequest(new("Vulkan", ShaderArtifactFormat.SpirV), new(stage.Type, ShaderSourceLanguage.Rune, "main", null, isolated.ToEditable(definition.Name ?? "Rune"))) { UseForgeParameters = true, PassName = pass.Name, RuneModules = definition.Modules };
             try
             {
-                var lowered = new RuneSemanticToSlangLowerer().Lower(request).Stage.Code!;
-                var marker = lowered.IndexOf("#line", StringComparison.Ordinal);
-                if (marker >= 0) prefix = lowered[..marker];
+                prefix = LoweredPrefix(request);
             }
             catch (Exception error) when (error is ArgumentException or FormatException or NotSupportedException or ShaderCompilationException) { }
         }
         PrefixLength = prefix.Length;
-        Source = new(new Uri(path).AbsoluteUri, prefix + body.Text);
+        Source = new(new Uri(path).AbsoluteUri, prefix + body.Text + suffix);
         Tokens = RuneLexer.Scan(new(syntax.Source.Document, body.Text)).Tokens.Where(token => token.Kind == RuneTokenKind.Identifier).Select(token => token with { Offset = token.Offset + PrefixLength }).ToArray();
+    }
+
+    private static string ModulePreamble(RuneSyntaxResult syntax, RuneToken body, RuneModuleSource module)
+    {
+        const string stageSource = "float4 main() : SV_Target { return float4(0); }";
+        var stage = new ShaderStageDefinition(ShaderType.FragmentShader, ShaderSourceLanguage.Rune, "main", null, stageSource);
+        var pass = new ShaderPassDefinition("Preview", [stage]);
+        var preview = new RuneShaderDefinition("ModulePreview", module.Properties, module.Bindings, [pass]);
+        try
+        {
+            if (RuneDocumentPath.FromFileUri(syntax.Source.Document) is { } modulePath)
+            {
+                // Use the live envelope for dependency resolution. Append the authored body only
+                // after lowering so slangd locations continue to map exactly back to the editor.
+                var stub = syntax.Source.Text[..body.Offset] + "\n" + syntax.Source.Text[(body.Offset + body.Length)..];
+                var syntheticPath = Path.Combine(Path.GetDirectoryName(modulePath)!, "__rune_preview.rune");
+                var shell = new RuneShaderDefinition("ModulePreview", [], [], [pass]).ToEditable("ModulePreview");
+                var text = shell.Insert(shell.IndexOf('{') + 1, "\n    Import \"" + Path.GetFileName(modulePath) + "\"\n");
+                var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+                preview = RuneShaderDefinition.ParseWithSourceLocations(text, syntheticPath,
+                    path => comparer.Equals(path, modulePath) ? stub : File.ReadAllText(path));
+            }
+
+            var flattened = new RuneShaderDefinition("ModulePreview", preview.Properties, preview.Bindings, [pass]);
+            var request = new ShaderCompilationRequest(new("Vulkan", ShaderArtifactFormat.SpirV),
+                new(ShaderType.FragmentShader, ShaderSourceLanguage.Rune, "main", null, flattened.ToEditable("ModulePreview")))
+            {
+                UseForgeParameters = true,
+                PassName = pass.Name,
+                RuneModules = preview.Modules
+            };
+            return LoweredPrefix(request);
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException or IOException or UnauthorizedAccessException or NotSupportedException or ShaderCompilationException)
+        {
+            return "";
+        }
+    }
+
+    private static string LoweredPrefix(ShaderCompilationRequest request)
+    {
+        var lowered = new RuneSemanticToSlangLowerer().Lower(request).Stage;
+        var code = lowered.Code!;
+        var lines = lowered.SourceMap?.GeneratedPrefixLines ?? 0;
+        var end = 0;
+        for (var line = 0; line < lines; line++)
+            end = code.IndexOf('\n', end) + 1;
+        return code[..end];
     }
 
     internal RunePosition ToVirtual(RunePosition original) => Source.Position(PrefixLength + Syntax.Source.Offset(original) - Body.Offset);

@@ -6,7 +6,7 @@ import com.intellij.platform.lsp.api.LspServerSupportProvider;
 
 public final class RuneLspSupportProvider implements LspServerSupportProvider {
     @Override public void fileOpened(Project project, VirtualFile file, LspServerStarter starter) {
-        if (("rune".equalsIgnoreCase(file.getExtension()) || "scroll".equalsIgnoreCase(file.getExtension()))) starter.ensureServerStarted(new RuneServerDescriptor(project));
+        if (RuneServerDescriptor.supports(file)) starter.ensureServerStarted(new RuneServerDescriptor(project));
     }
 }
 

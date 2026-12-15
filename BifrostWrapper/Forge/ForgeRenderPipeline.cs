@@ -26,6 +26,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     {
         Check();
         if (_executing) throw new InvalidOperationException("Cannot apply shared parameters during execution.");
+        UploadInstances();
         if (_appliedVersion == Parameters.Version) return;
         foreach (var material in _materials.Values) material.Parameters.CopyFrom(Parameters);
         foreach (var program in _computePrograms.Values) program.Parameters.CopyFrom(Parameters);
@@ -37,7 +38,10 @@ public sealed partial class ForgeRenderPipeline : IDisposable
 
     internal ForgeRenderPipeline(ForgeContext context, IShaderDefinitionSource definition, ForgeMaterialCompiler compiler)
     {
-        _context = context; context.CheckUsable(); Plan = new ForgeRenderPipelinePlan(definition);
+        _context = context; context.CheckUsable();
+        _instanceLayouts = definition.InstanceSchemas.ToDictionary(schema => schema.Module, schema => new ForgeRuneInstanceLayout(schema), StringComparer.Ordinal);
+        _linkedImplementations = definition.LinkedImplementations;
+        Plan = new ForgeRenderPipelinePlan(definition);
         Parameters = new ForgeParameters(new ForgeParameterLayout(definition.Properties),() => { Check(); if (_executing) throw new InvalidOperationException("Set shared parameters before Execute; use pass parameters inside callbacks."); },texture => { texture.CheckUsable(); if (!ReferenceEquals(texture.Context,_context)) throw new ArgumentException("Texture belongs to another context."); },context.CheckThread);
         // Compile all stages before creating any GPU resources.
         var compiled = Plan.Passes.Where(pass => pass.Execution?.Draw != ShaderPassDrawMode.Compute).Select(pass => (Pass: pass, Material: compiler.Compile(definition,pass.Name))).ToArray();
@@ -204,6 +208,8 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     {
         if (_disposed) return; _context.CheckThread();
         if (_executing) throw new InvalidOperationException("Cannot dispose a pipeline during its execution.");
+        foreach (var instance in _instances) instance.Invalidate();
+        _instances.Clear();
         Parameters.Dispose(); ReleaseTargets(); foreach (var material in _materials.Values) material.Dispose(); _materials.Clear();
         foreach (var program in _computePrograms.Values) program.Dispose(); _computePrograms.Clear();
         _zero?.Dispose(); _zeroUintTexture?.Dispose(); _zeroUint?.Dispose();

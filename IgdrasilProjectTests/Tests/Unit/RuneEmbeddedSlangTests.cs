@@ -385,6 +385,90 @@ public class RuneEmbeddedSlangTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RuneModuleCompletionResolvesCustomFieldsMethodsAndInheritedImports(bool standalone)
+    {
+        if (Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGC") is not null)
+            Assert.Ignore("The authoring fixture requires a shared filesystem.");
+        var directory = Directory.CreateTempSubdirectory("rune-modular-editor-");
+        var document = Path.Combine(directory.FullName, standalone ? "sample.runemodule" : "effect.rune");
+        var uri = new System.Uri(document).AbsoluteUri;
+        if (OperatingSystem.IsWindows())
+            uri = System.Text.RegularExpressions.Regex.Replace(uri, @"^file:///([a-zA-Z]):", "file:///$1%3A");
+
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "field.runemodule"), """"
+                Module "Volume/Fields"
+                {
+                    Source = """
+                        struct DensityField
+                        {
+                            float CustomDensity;
+                            float EvaluateCustom(float sample) { return sample * CustomDensity; }
+                        };
+                    """
+                }
+                """");
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "base.runebase"), """
+                Abstract Shader "Tests/Base"
+                {
+                    Import "field.runemodule"
+                }
+                """);
+            var code = """
+                float Sample(Volume::Fields::DensityField field)
+                {
+                    return field.CustomDensity + field.EvaluateCustom(0.5);
+                }
+                """;
+            var text = standalone ? $$""""
+                Module "Volume/Sample"
+                {
+                    Import "field.runemodule"
+                    Source = """
+                        {{code}}
+                    """
+                }
+                """" : $$""""
+                Shader "Tests/Child"
+                Extends "base.runebase"
+                {
+                    Pass "Effect"
+                    {
+                        Draw Fullscreen
+                        Fragment = """
+                            {{code}}
+                            float4 main() : SV_Target { return 1; }
+                        """
+                    }
+                }
+                """";
+            // There is no on-disk active document: the projection must use the editable snapshot.
+            await Notify("textDocument/didOpen", new { textDocument = new { uri, languageId = "rune", version = 1, text } });
+            var source = new RuneSourceText(uri, text);
+            var position = source.Position(text.IndexOf("field.CustomDensity", StringComparison.Ordinal) + "field.".Length);
+            var completion = await Request("textDocument/completion", new { textDocument = new { uri }, position });
+            var labels = completion.EnumerateArray().Where(item => item.TryGetProperty("data", out _))
+                .Select(item => item.GetProperty("label").GetString()).ToArray();
+            Assert.That(labels, Has.Some.StartWith("CustomDensity"));
+            Assert.That(labels, Has.Some.StartWith("EvaluateCustom"));
+
+            position = source.Position(text.IndexOf("field.EvaluateCustom", StringComparison.Ordinal) + "field.Evaluate".Length);
+            var hover = await Request("textDocument/hover", new { textDocument = new { uri }, position });
+            Assert.That(hover.GetRawText(), Does.Contain("EvaluateCustom").And.Contain("float"));
+            position = source.Position(text.IndexOf("EvaluateCustom(0.5", StringComparison.Ordinal) + "EvaluateCustom(".Length);
+            var signature = await Request("textDocument/signatureHelp", new { textDocument = new { uri }, position });
+            Assert.That(signature.GetRawText(), Does.Contain("EvaluateCustom").And.Contain("sample"));
+        }
+        finally
+        {
+            await Notify("textDocument/didClose", new { textDocument = new { uri } });
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Test]
     public async Task ComputeBuiltinsAreScopedToTheirVirtualStage()
     {

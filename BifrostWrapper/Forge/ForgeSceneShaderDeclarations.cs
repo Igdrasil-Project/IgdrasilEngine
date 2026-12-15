@@ -19,9 +19,15 @@ internal static class ForgeSceneShaderDeclarations
             float4 _RuneInverseViewColumns[4];
             float4 _RuneSceneCameraPosition;
             float4 _RuneSceneAmbient;
-            uint4 _RuneSceneLightCount;
+            uint _RuneSceneLightCount;
+            float _RuneSceneTime;
+            float _RuneSceneDeltaTime;
+            uint _RuneSceneFrameIndex;
         };
-        static uint RuneLightCount = _RuneSceneLightCount.x;
+        static uint RuneLightCount = _RuneSceneLightCount;
+        static float RuneTime = _RuneSceneTime;
+        static float RuneDeltaTime = _RuneSceneDeltaTime;
+        static uint RuneFrameIndex = _RuneSceneFrameIndex;
         static float3 RuneCameraPosition = _RuneSceneCameraPosition.xyz;
         static float3 RuneAmbientColor = _RuneSceneAmbient.xyz;
         static float RuneAmbientIntensity = _RuneSceneAmbient.w;

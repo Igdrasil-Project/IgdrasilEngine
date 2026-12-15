@@ -20,6 +20,10 @@ native library не нужны. С версии 0.4.0 slangc, slangd и clang-fo
 definition/references/rename. [Точный shader API](../../../BifrostWrapper/Docs/forge/attachments/).
 Версия 0.8.0 также добавляет [Property Attributes](../attributes/) и [full embedded Slang IntelliSense](../slang/), включая native diagnostics и semantic highlighting.
 Textual Enum 0.8.0 поддерживает automatic indices, explicit values и общий SetEnum API: [контракт и примеры](../attributes/).
+С 0.8.3 оба плагина поддерживают типы и функции объёмного рендеринга в Slang
+внутри Rune. [Форматы и примеры](../../../BifrostWrapper/Docs/forge/volume-rendering/).
+
+В 0.9.1 добавлены подсказки для `RuneTime`, `RuneDeltaTime` и `RuneFrameIndex`.
 После установки пакета перезапусти Rune Language Server или IDE. Если задан
 собственный `serverPath`, обнови этот сервер тоже: он заменяет bundled server.
 
@@ -28,11 +32,11 @@ Textual Enum 0.8.0 поддерживает automatic indices, explicit values �
 Для операций внутри shader bodies используются автоматически подготовленные slangd и clang-format;
 настройки для обеих IDE описаны в [Slang guide](../slang/).
 
-Артефакт: [igdrasil-rune-0.8.2.vsix](../../../artifacts/rune/igdrasil-rune-0.8.2.vsix).
+Артефакт: [igdrasil-rune-0.9.1.vsix](../../../artifacts/rune/igdrasil-rune-0.9.1.vsix).
 Установи через Extensions → Install from VSIX либо:
 
 ~~~powershell
-code --install-extension artifacts/rune/igdrasil-rune-0.8.2.vsix
+code --install-extension artifacts/rune/igdrasil-rune-0.9.1.vsix
 ~~~
 
 Manifest: VS Code ^1.96.0; фактически проверен VS Code 1.150.0. Общий LSP client
@@ -67,7 +71,7 @@ shader bodies/regions.
 
 ## Rider
 
-Артефакт: [rune-rider-0.8.2.zip](../../../artifacts/rune/rune-rider-0.8.2.zip).
+Артефакт: [rune-rider-0.9.1.zip](../../../artifacts/rune/rune-rider-0.9.1.zip).
 Settings → Plugins → Install Plugin from Disk, выбери ZIP и перезапусти IDE.
 Нужен bundled TextMate plugin. Rune plugin регистрирует общую grammar bundle
 и запускает тот же LSP для `.rune`. Настройки: Languages & Frameworks → Rune.
@@ -81,7 +85,7 @@ config/system/plugins directories, не меняя пользовательск�
 
 ## TextMate fallback
 
-[rune-textmate-0.8.2.zip](../../../artifacts/rune/rune-textmate-0.8.2.zip) можно
+[rune-textmate-0.9.1.zip](../../../artifacts/rune/rune-textmate-0.9.1.zip) можно
 распаковать и импортировать через Settings → Editor → TextMate Bundles → Add.
 Выбирай каталог с package.json и syntaxes/. Это поддерживаемый механизм
 [Rider TextMate Bundles](https://www.jetbrains.com/help/rider/TextMate_Bundles.html).

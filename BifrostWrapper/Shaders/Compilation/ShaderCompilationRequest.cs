@@ -44,6 +44,9 @@ public sealed class ShaderCompilationRequest
     /// <summary>Exact Rune pass selection for multi-pass editor compilation; null preserves legacy selection.</summary>
     public string? PassName { get; init; }
 
+    /// <summary>Linked Rune source modules carried by an isolated stage.</summary>
+    public IReadOnlyList<IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax.RuneModuleSource> RuneModules { get; init; } = [];
+
     /// <summary>
     /// Gets the target backend name.
     /// </summary>
@@ -86,5 +89,5 @@ public sealed class ShaderCompilationRequest
     /// <param name="stage">The replacement stage.</param>
     /// <returns>The cloned request.</returns>
     public ShaderCompilationRequest WithStage(ShaderStageDefinition stage) =>
-        new(Target, stage, DebugName) { IncludeDirectories = IncludeDirectories, UseForgeParameters = UseForgeParameters, PassName = PassName };
+        new(Target, stage, DebugName) { IncludeDirectories = IncludeDirectories, UseForgeParameters = UseForgeParameters, PassName = PassName, RuneModules = RuneModules };
 }

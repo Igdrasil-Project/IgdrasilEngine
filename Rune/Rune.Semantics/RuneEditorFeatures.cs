@@ -30,9 +30,9 @@ public static class RuneEditorFeatures
             }
             if((keyword!="Pass" || context?.Category is "Stencil" or "Front" or "Back") && RuneLanguageFacts.Values.TryGetValue(keyword,out var values)) return Items(values,keyword);
         }
-        if(context?.Category=="Property") context=symbols.LastOrDefault(symbol=>symbol.Category=="Properties" && RuneBuiltInProvider.Contains(symbol.Range,position));
+        if(context?.Category=="Property") context=symbols.LastOrDefault(symbol=>(symbol.Category is "Properties" or "InstanceProperties") && RuneBuiltInProvider.Contains(symbol.Range,position));
         return Items(context?.Category switch
-        { "Shader"=>RuneLanguageFacts.ShaderMembers,"Properties"=>RuneLanguageFacts.PropertyTypes,"Bindings"=>RuneLanguageFacts.BindingKinds,"RenderTarget"=>RuneLanguageFacts.TargetMembers,"Pass"=>RuneLanguageFacts.PassMembers,"Stencil" or "Front" or "Back"=>RuneLanguageFacts.StencilMembers,_=>["Shader"] },"Rune");
+        { "Shader"=>RuneLanguageFacts.ShaderMembers,"Module"=>["Import","Properties","InstanceProperties","Bindings","Source"],"Properties" or "InstanceProperties"=>RuneLanguageFacts.PropertyTypes,"Bindings"=>RuneLanguageFacts.BindingKinds,"RenderTarget"=>RuneLanguageFacts.TargetMembers,"Pass"=>RuneLanguageFacts.PassMembers,"Stencil" or "Front" or "Back"=>RuneLanguageFacts.StencilMembers,_=>["Shader","Module"] },"Rune");
     }
     private static RuneCompletionItem[] Items(IEnumerable<string> names,string detail) => names.Distinct().Select(name=>new RuneCompletionItem(name,detail,RuneLanguageFacts.Describe(name))).ToArray();
     /// <summary>Returns attribute signatures from the shared registry without shader compilation.</summary>
@@ -53,7 +53,10 @@ public static class RuneEditorFeatures
         }
         var builtIn=RuneBuiltInProvider.Get(syntax,position).FirstOrDefault(item=>item.Label==name);
         if(builtIn is not null) return builtIn.Detail+"\n\n"+builtIn.Documentation;
-        var property=syntax.Definition?.Properties.FirstOrDefault(item=>item.Name==name);
+        var instanceProperty=syntax.Module?.InstanceProperties.FirstOrDefault(item=>item.Name==name);
+        if(instanceProperty is not null)
+            return $"{instanceProperty.Type} {instanceProperty.Name} = {instanceProperty.DefaultValue}\n\n{instanceProperty.Metadata.Tooltip}\n\nModule instance property.";
+        var property=(syntax.Definition?.Properties ?? syntax.Module?.Properties)?.FirstOrDefault(item=>item.Name==name);
         if(property is not null) return $"{property.Type} {property.Name} = {property.DefaultValue}\n\n"+property.Metadata.Tooltip+"\n\n"+string.Join(" ",property.Attributes.Select(item=>item.ToString()))+"\n\nMaterial property.";
         var target=syntax.Definition?.RenderTargets.FirstOrDefault(item=>item.Name==name);
         if(target is not null) return $"RenderTarget {target.Name}: {string.Join(", ",target.ColorFormats)}, {target.DepthFormat}, Samples {target.Samples}.\n\n{(target.External?"Borrowed external resource; supplied at runtime.":"Effect/pipeline-local owned resource.")}";

@@ -88,7 +88,8 @@ public sealed class AssetBuildPipeline
                     guid,
                     GetRegistryPath(relativePath, import),
                     import.Name,
-                    $"{bundleName}.bin"));
+                    import.Type,
+                    $"{bundleName}.bin") { ShaderCompilation = import.ShaderCompilation });
             }
 
             PackIntoBundle(
@@ -170,7 +171,9 @@ public sealed class AssetBuildPipeline
             registry.AddItem(new AssetRegistry.Item(
                 guid,
                 GetRegistryPath(relativePath, import),
-                import.Name));
+                import.Name,
+                import.Type,
+                bundle: null) { ShaderCompilation = import.ShaderCompilation });
         }
 
         bundle.Serialize(Guid.Empty, registry);

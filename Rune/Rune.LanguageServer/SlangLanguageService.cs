@@ -291,10 +291,10 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
             return projection;
         }
         if (_projections.Count >= 64 && !_projections.ContainsKey(key)) throw new InvalidOperationException("Close some Rune documents before opening more embedded stages (limit: 64).");
-        if (Uri.TryCreate(syntax.Source.Document, UriKind.Absolute, out var original) && original.IsFile)
+        if (RuneDocumentPath.FromFileUri(syntax.Source.Document) is { } original)
         {
-            var directories = _projections.Values.Select(item => Uri.TryCreate(item.Syntax.Source.Document, UriKind.Absolute, out var uri) && uri.IsFile ? Path.GetDirectoryName(uri.LocalPath) : null)
-                .Append(Path.GetDirectoryName(original.LocalPath)).Where(item => item is not null).Distinct().ToArray();
+            var directories = _projections.Values.Select(item => Path.GetDirectoryName(RuneDocumentPath.FromFileUri(item.Syntax.Source.Document)))
+                .Append(Path.GetDirectoryName(original)).Where(item => item is not null).Distinct().ToArray();
             _client!.Settings["slang.additionalSearchPaths"] = directories;
             await _client.Configure(token);
         }

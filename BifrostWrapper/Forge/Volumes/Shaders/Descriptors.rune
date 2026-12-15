@@ -1,0 +1,43 @@
+Shader "Forge Volume Descriptors"
+{
+    Properties
+    {
+        Matrix4x4 LocalToWorld = Identity
+        Matrix4x4 WorldToLocal = Identity
+        Vector3 BoundsData = (1, 1, 1)
+        Float BoundsRadius = 0
+        UInt VolumeShape = 0
+        UInt VolumeId = 0
+        UInt VolumeIndex = 0
+        UInt MediumType = 0
+        UInt MediumParametersIndex = 0
+        Bool MetadataRow = false
+        UInt DescriptorCount = 0
+    }
+
+    Pass "Table"
+    {
+        DepthTest Off
+        DepthWrite Off
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position
+            {
+                float y = (float(VolumeIndex) + position.y * 0.5 + 0.5) * RuneTexelSize.y;
+                return float4(position.x, y * 2 - 1, 0, 1);
+            }
+        """
+
+        Fragment = """
+            uint4 main(float4 position : SV_Position) : SV_Target0
+            {
+                if (MetadataRow) return uint4(DescriptorCount, 0, 0, 0);
+                uint column = uint(position.x);
+                if (column < 4) return asuint(LocalToWorld[column]);
+                if (column < 8) return asuint(WorldToLocal[column - 4]);
+                if (column == 8) return uint4(asuint(BoundsData), asuint(BoundsRadius));
+                return uint4(VolumeId, VolumeShape, MediumType, MediumParametersIndex);
+            }
+        """
+    }
+}

@@ -31,6 +31,7 @@ namespace bifrost::forge
         const PhysicalDevice& GetPhysicalDevice() const;
         Mesh CreateMesh(const MeshData& data);
         Texture CreateTexture(const TextureData& data);
+        std::shared_ptr<Buffer> CreateStorageBuffer(const uint32_t* words, size_t count);
         RenderTarget CreateRenderTarget(const RenderTargetDescription& description);
         /// Creates a compute-written RGBA8 UNORM texture, unavailable to materials until published.
         Texture CreateExternalTexture(uint32_t width, uint32_t height);

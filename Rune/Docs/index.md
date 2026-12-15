@@ -11,6 +11,7 @@ hover и document symbols для shader definitions без запуска дви
 компиляция — существующие Rune lowerer и Slang process wrapper движка.
 
 - [Архитектура и аудит](./architecture/).
+- [Модули, наследование и контракты](./modular-programs/).
 - [Установка VS Code / Rider](./installation/).
 - [Сборка, разработка и упаковка](./development/).
 - [Диагностика, координаты и ограничения](./diagnostics/).

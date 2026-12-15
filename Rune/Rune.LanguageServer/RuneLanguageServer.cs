@@ -60,7 +60,7 @@ public sealed partial class RuneLanguageServer
                             _snippetsSupported=parameters.TryGetProperty("capabilities",out var snippetCapabilities) && snippetCapabilities.TryGetProperty("textDocument",out var textCapabilities) && textCapabilities.TryGetProperty("completion",out var completionCapabilities) && completionCapabilities.TryGetProperty("completionItem",out var itemCapabilities) && itemCapabilities.TryGetProperty("snippetSupport",out var snippetSupport) && snippetSupport.ValueKind==JsonValueKind.True;
                             if(parameters.ValueKind==JsonValueKind.Object && parameters.TryGetProperty("initializationOptions",out var initialization)) Configure(initialization);
                             _initialized=true;
-                            result=new {capabilities=new {positionEncoding="utf-16",textDocumentSync=new {openClose=true,change=2,save=new {includeText=true}},completionProvider=new {resolveProvider=true,triggerCharacters=new[]{" ","\"",".",":","[","(",">"}},signatureHelpProvider=new {triggerCharacters=new[]{"(",","},retriggerCharacters=new[]{",",")"}},hoverProvider=true,documentSymbolProvider=true,documentFormattingProvider=true,definitionProvider=true,referencesProvider=true,renameProvider=new {prepareProvider=true},semanticTokensProvider=new {legend=new {tokenTypes=SlangSemanticTokens.Types,tokenModifiers=Array.Empty<string>()},full=true,range=false}},serverInfo=new {name="Rune Language Server",version="0.8.2"}};
+                            result=new {capabilities=new {positionEncoding="utf-16",textDocumentSync=new {openClose=true,change=2,save=new {includeText=true}},completionProvider=new {resolveProvider=true,triggerCharacters=new[]{" ","\"",".",":","[","(",">"}},signatureHelpProvider=new {triggerCharacters=new[]{"(",","},retriggerCharacters=new[]{",",")"}},hoverProvider=true,documentSymbolProvider=true,documentFormattingProvider=true,definitionProvider=true,referencesProvider=true,renameProvider=new {prepareProvider=true},semanticTokensProvider=new {legend=new {tokenTypes=SlangSemanticTokens.Types,tokenModifiers=Array.Empty<string>()},full=true,range=false}},serverInfo=new {name="Rune Language Server",version="0.9.1"}};
                             break;
                         case "initialized": _clientReady=true; PrepareTools(); break;
                         case "shutdown": _shutdown=true; foreach(var item in _documents.Values) item.Cancellation.Cancel(); break;
@@ -74,7 +74,23 @@ public sealed partial class RuneLanguageServer
                                 case "textDocument/didClose": await Close(parameters); break;
                                 case "workspace/didChangeWatchedFiles":
                                     lock (_scrollGate) _scrollWorkspace.Refresh();
-                                    await RevalidateScroll(); break;
+                                    await RevalidateScroll();
+                                    if (parameters.TryGetProperty("changes", out var changedFiles))
+                                    {
+                                        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+                                        var paths = new HashSet<string>(comparer);
+                                        foreach (var change in changedFiles.EnumerateArray())
+                                            if (RuneDocumentPath.FromFileUri(change.GetProperty("uri").GetString()) is { } path &&
+                                                Path.GetExtension(path).ToLowerInvariant() is ".runemodule" or ".runebase" or ".rune")
+                                                paths.Add(path);
+                                        if (paths.Count > 0)
+                                            foreach (var document in _documents.Values.Where(document => !ScrollWorkspace.IsScroll(document.Source.Document) &&
+                                                (document.Syntax?.Definition is { } definition ? definition.DependencyPaths.Any(paths.Contains) :
+                                                    document.Source.Text.Contains("Import ", StringComparison.Ordinal) ||
+                                                    document.Source.Text.Contains("Extends ", StringComparison.Ordinal))).ToArray())
+                                                await Replace(document.Source, document.Version, true);
+                                    }
+                                    break;
                                 case "workspace/didChangeConfiguration":
                                     var settings=parameters.GetProperty("settings"); if(settings.TryGetProperty("rune",out var rune)) settings=rune; Configure(settings);
                                     foreach(var document in _documents.Values.ToArray()) await Replace(document.Source,document.Version,true);

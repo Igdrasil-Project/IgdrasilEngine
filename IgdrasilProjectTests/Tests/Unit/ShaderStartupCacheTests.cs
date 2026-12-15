@@ -39,6 +39,62 @@ public class ShaderStartupCacheTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder,true); }
     }
     [Test]
+    public void SelfContainedStagesReuseCacheWithOrWithoutIncludeDirectories()
+    {
+        var tool = Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");
+        if (string.IsNullOrWhiteSpace(tool) || !File.Exists(tool)) Assert.Ignore("Requires IGDRASIL_TEST_SLANGC.");
+        var folder = Path.Combine(TestContext.CurrentContext.WorkDirectory, "shader-search-paths-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var code = "float4 main() : SV_Target { return float4(1,0,0,1); }";
+            var runtimeRequest = Request(code);
+            var buildRequest = new ShaderCompilationRequest(runtimeRequest.Target, runtimeRequest.Stage)
+            {
+                IncludeDirectories = [folder]
+            };
+            var build = new VulkanSlangShaderCompiler(tool!, null, folder);
+            var built = build.Compile(buildRequest).Artifacts[0].Data;
+            Assert.That(build.CompilerInvocations, Is.EqualTo(1));
+
+            var runtime = new VulkanSlangShaderCompiler(tool!, null, folder);
+            Assert.That(runtime.Compile(runtimeRequest).Artifacts[0].Data, Is.EqualTo(built));
+            Assert.That(runtime.CacheHits, Is.EqualTo(1));
+            Assert.That(runtime.CompilerInvocations, Is.Zero);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Test]
+    public void ExternalStageCacheTracksFileContentsEvenWithUnchangedTimestamp()
+    {
+        var tool = Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");
+        if (string.IsNullOrWhiteSpace(tool) || !File.Exists(tool)) Assert.Ignore("Requires IGDRASIL_TEST_SLANGC.");
+        var folder = Path.Combine(TestContext.CurrentContext.WorkDirectory, "shader-source-file-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var source = Path.Combine(folder, "stage.slang");
+            File.WriteAllText(source, "float4 main() : SV_Target { return float4(1,0,0,1); }");
+            var timestamp = File.GetLastWriteTimeUtc(source);
+            var request = new ShaderCompilationRequest(new ShaderCompilationTarget("Vulkan", ShaderArtifactFormat.SpirV),
+                new ShaderStageDefinition(ShaderType.FragmentShader, ShaderSourceLanguage.Slang, "main", source, null));
+            var cache = Path.Combine(folder, "cache");
+            var original = new VulkanSlangShaderCompiler(tool!, null, cache).Compile(request).Artifacts[0].Data;
+
+            var runtime = new VulkanSlangShaderCompiler(tool!, null, cache);
+            Assert.That(runtime.Compile(request).Artifacts[0].Data, Is.EqualTo(original));
+            Assert.That(runtime.CompilerInvocations, Is.Zero);
+
+            File.WriteAllText(source, "float4 main() : SV_Target { return float4(0,1,0,1); }");
+            File.SetLastWriteTimeUtc(source, timestamp);
+            Assert.That(runtime.Compile(request).Artifacts[0].Data, Is.Not.EqualTo(original));
+            Assert.That(runtime.CompilerInvocations, Is.EqualTo(1));
+            Assert.That(runtime.CacheHits, Is.EqualTo(1));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Test]
     public void IncludeChangesAreCompiledInsteadOfReusingAnUntrackedDependency()
     {
         var tool = Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");

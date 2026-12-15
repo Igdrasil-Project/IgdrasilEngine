@@ -81,7 +81,8 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
                 $"Compiler '{Name}' cannot compile backend '{request.BackendName}' with language '{request.Language}'.");
         }
 
-        var key = _cache is null ? null : VulkanShaderDiskCache.Key(request,ResolveCompilerPath(_compilerPath));
+        var compilerPath = ResolveCompilerPath(_compilerPath);
+        var key = _cache is null ? null : VulkanShaderDiskCache.Key(request, compilerPath);
         if (key is not null && _cache!.Read(key) is { } cached)
         { Interlocked.Increment(ref _cacheHits); _compilationWait?.Invoke(); return Result(cached.Code,cached.Warnings); }
         var tempRoot = Path.Combine(Path.GetTempPath(), "bifrost-shaders", Guid.NewGuid().ToString("N"));
@@ -91,7 +92,7 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
         {
             var sourcePath = PrepareSourceFile(request, tempRoot);
             var outputPath = Path.Combine(tempRoot, $"{request.Stage.Type}.spv");
-            using var process = CreateProcess(request, sourcePath, outputPath);
+            using var process = CreateProcess(request, compilerPath, sourcePath, outputPath);
             _compilationWait?.Invoke();
 
             try
@@ -144,7 +145,10 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
 
             var code = File.ReadAllBytes(outputPath);
             var warnings = CollectWarnings(standardOutput, standardError);
-            if (key is not null) _cache!.Write(key,code,warnings);
+            // An editor may update an external stage while the compiler is running.
+            if (key is not null && (string.IsNullOrWhiteSpace(request.SourcePath) ||
+                key == VulkanShaderDiskCache.Key(request, compilerPath)))
+                _cache!.Write(key, code, warnings);
             return Result(code,warnings);
         }
         finally
@@ -167,11 +171,11 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
         }
     }
 
-    private Process CreateProcess(ShaderCompilationRequest request, string sourcePath, string outputPath)
+    private static Process CreateProcess(ShaderCompilationRequest request, string compilerPath, string sourcePath, string outputPath)
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = ResolveCompilerPath(_compilerPath),
+            FileName = compilerPath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -256,6 +260,11 @@ public sealed class VulkanSlangShaderCompiler : IShaderCompiler
         {
             var sdkCompiler = Path.Combine(sdk, OperatingSystem.IsWindows() ? "Bin" : "bin", executable);
             if (File.Exists(sdkCompiler)) return Path.GetFullPath(sdkCompiler);
+        }
+        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(directory.Trim('"'), executable);
+            if (File.Exists(candidate)) return Path.GetFullPath(candidate);
         }
         return configuredPath;
     }

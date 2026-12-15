@@ -1,4 +1,5 @@
 #include "ComputeProgram.h"
+#include "../Core/Buffers/Buffer.h"
 #include "Detail/SceneShaderResources.h"
 #include "Detail/ColorFormats.h"
 #include "Detail/TextureState.h"
@@ -54,6 +55,12 @@ namespace bifrost::forge
 }
 namespace bifrost::forge
 {
+    void ComputeProgram::SetStorageBuffer(std::shared_ptr<Buffer> buffer)
+    {
+        if (!_state || (buffer && (&buffer->getDevice() != _state->owner->device || buffer->getProperties().usage != BufferUsage::Storage)))
+            throw std::invalid_argument("Storage buffer must belong to this Forge context.");
+        _state->storage = std::move(buffer);
+    }
     void ComputeProgram::SetParameters(const uint8_t* data, size_t length)
     {
         if (!_state) throw std::logic_error("Empty parameter owner.");

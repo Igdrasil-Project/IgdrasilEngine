@@ -113,6 +113,18 @@ public sealed partial class ForgeContext : ForgeObject
         }
     }
 
+    /// <summary>Uploads an immutable read-only storage buffer of 32-bit words for a Rune StorageBuffer property.</summary>
+    public unsafe ForgeStorageBuffer CreateStorageBuffer(ReadOnlySpan<uint> words)
+    {
+        CheckUsable();
+        if (words.IsEmpty) throw new ArgumentException("Supply at least one word.", nameof(words));
+        fixed (uint* data = words)
+        {
+            ForgeNative.Check(ForgeNative.CreateStorageBuffer(Handle, data, (ulong)words.Length, out var result));
+            return new ForgeStorageBuffer(result, this);
+        }
+    }
+
     /// <summary>Creates offscreen color and/or depth/stencil attachments that can be sampled by later passes.</summary>
     /// <param name="options">Immutable dimensions and formats.</param>
     /// <returns>A disposable target. Retrieved texture handles retain their images independently.</returns>

@@ -48,6 +48,15 @@ namespace bifrost::forge
             slot.retainedPasses.clear();
         }
         catch (...) { _state->Cancel(next.frame.serial); throw; }
+        const auto now = std::chrono::steady_clock::now();
+        if (_state->firstFrameTime)
+        {
+            _state->frameTime = std::chrono::duration<float>(now - *_state->firstFrameTime).count();
+            _state->frameDeltaTime = std::chrono::duration<float>(now - _state->previousFrameTime).count();
+            ++_state->shaderFrameIndex;
+        }
+        else _state->firstFrameTime = now;
+        _state->previousFrameTime = now;
         result._window = _state; result._serial = next.frame.serial; return result;
     }
     void RenderWindow::GetClientSize(int& width, int& height) const

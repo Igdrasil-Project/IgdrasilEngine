@@ -61,8 +61,8 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
         ShaderPropertyType.Matrix2x2 => ParseMatrix(DefaultValue,2),
         ShaderPropertyType.Matrix3x3 => ParseMatrix(DefaultValue,3),
         ShaderPropertyType.Matrix4x4 => ParseMatrix(DefaultValue,4),
-        ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D => TrimQuotes(DefaultValue),
-        ShaderPropertyType.String => TrimQuotes(DefaultValue),
+        ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube => TrimQuotes(DefaultValue),
+        ShaderPropertyType.String or ShaderPropertyType.StorageBuffer => TrimQuotes(DefaultValue),
         _ => DefaultValue
     };
 
@@ -82,7 +82,7 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
             FVector3 vector when Type == ShaderPropertyType.Vector3 => new FVector3((float)metadata.ValidateNumber(vector.X),(float)metadata.ValidateNumber(vector.Y),(float)metadata.ValidateNumber(vector.Z)),
             FVector4 vector when Type == ShaderPropertyType.Vector4 => new FVector4((float)metadata.ValidateNumber(vector.X),(float)metadata.ValidateNumber(vector.Y),(float)metadata.ValidateNumber(vector.Z),(float)metadata.ValidateNumber(vector.W)),
             bool when Type == ShaderPropertyType.Bool => value,
-            string when Type is ShaderPropertyType.String or ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D => value,
+            string when Type is ShaderPropertyType.String or ShaderPropertyType.StorageBuffer or ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube => value,
             FMatrix2x2 when Type == ShaderPropertyType.Matrix2x2 => value,
             FMatrix3x3 when Type == ShaderPropertyType.Matrix3x3 => value,
             FMatrix4x4 when Type == ShaderPropertyType.Matrix4x4 => value,
@@ -103,6 +103,9 @@ public class ShaderPropertyDefinition : IEquatable<ShaderPropertyDefinition>
             "vector3" or "float3" => ShaderPropertyType.Vector3,
             "vector4" or "float4" or "color" => ShaderPropertyType.Vector4,
             "texture2d" or "sampler2d" or "texture" => ShaderPropertyType.Texture2D,
+            "texture3d" or "sampler3d" => ShaderPropertyType.Texture3D,
+            "texturecube" or "samplercube" => ShaderPropertyType.TextureCube,
+            "storagebuffer" => ShaderPropertyType.StorageBuffer,
             "string" => ShaderPropertyType.String,
             "uinttexture2d" or "texture2duint" => ShaderPropertyType.UIntTexture2D,
             "float2x2" or "matrix2x2" => ShaderPropertyType.Matrix2x2,

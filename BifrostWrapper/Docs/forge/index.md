@@ -40,6 +40,9 @@ integer attachments, точный MSAA resolve и чтение ID из Rune.
 [Общее расписание Pass и shared targets](./scheduling/) описывает Scope, After,
 совместимые geometry batches и явные External On bindings.
 
+[Объёмная геометрия и интервалы](./volume-rendering/) описывает отдельный проход
+границ, таблицу дескрипторов и доступ к интервалам из Rune.
+
 ## Сборка и запуск примера
 
 Текущая конфигурация — Windows x64 и .NET 8. Для сборки DLL нужны MSVC v142,

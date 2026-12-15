@@ -32,6 +32,7 @@ namespace bifrost::forge::detail
         std::vector<std::array<std::weak_ptr<TextureState>,8>> descriptorParameterTextures;
         std::vector<Buffer*> descriptorParameters;
         std::vector<size_t> descriptorParameterSizes;
+        std::vector<std::weak_ptr<Buffer>> descriptorStorage;
         Image* depth = nullptr;
         ImageView* depthView = nullptr;
         bool depthInitialized = false;

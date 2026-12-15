@@ -89,7 +89,7 @@ namespace bifrost::forge
             throw std::invalid_argument("Compute output format does not match the storage attachment.");
         if (_passes.size() >= 1024) throw std::length_error("Forge pass limit exceeded.");
         if (_passes.empty() && !_draws.empty()) { _passes.push_back({nullptr,_view,{},0,_draws.size()}); _passes.back().lighting = _lighting; }
-        detail::PassRequest pass{}; pass.target = target._state; pass.compute = program._state; pass.parameters = program._state->parameters; pass.textureParameters = program._state->textureParameters; pass.lighting = _lighting; pass.view = _view;
+        detail::PassRequest pass{}; pass.target = target._state; pass.compute = program._state; pass.parameters = program._state->parameters; pass.storage = program._state->storage; pass.textureParameters = program._state->textureParameters; pass.lighting = _lighting; pass.view = _view;
         pass.outputIndex = colorIndex; pass.groupsX = x; pass.groupsY = y; pass.groupsZ = z;
         pass.inputColor = inputColor ? inputColor->_state : nullptr; pass.inputDepth = inputDepth ? inputDepth->_state : nullptr; pass.inputIds = inputIds ? inputIds->_state : nullptr;
         _passes.push_back(std::move(pass));
@@ -110,7 +110,7 @@ namespace bifrost::forge
         for (auto v : uvTransform) if (!std::isfinite(v)) throw std::invalid_argument("UV transform must be finite.");
         _draws.push_back({mesh._state, material._state, material._state->texture, transform, material._state->color, uvTransform, nullptr});
         _draws.back().depthTexture = material._state->depthTexture; _draws.back().identity = _identity; _draws.back().idTexture = material._state->idTexture;
-        _draws.back().parameters = material._state->parameters; _draws.back().textureParameters = material._state->textureParameters;
+        _draws.back().parameters = material._state->parameters; _draws.back().storage = material._state->storage; _draws.back().textureParameters = material._state->textureParameters;
         if (material._state->program->depthStencil.usesDepthTexture && !_draws.back().depthTexture)
         { _draws.pop_back(); throw std::logic_error("This material requires a depth texture."); }
     }
@@ -126,7 +126,7 @@ namespace bifrost::forge
         for (auto v : transform.values) if (!std::isfinite(v)) throw std::invalid_argument("Transform matrix must be finite.");
         _draws.push_back({mesh._state, material._state, material._state->texture, transform, material._state->color, {1,1,0,0}, instances._state, instanceCount});
         _draws.back().depthTexture = material._state->depthTexture; _draws.back().identity = _identity; _draws.back().idTexture = material._state->idTexture;
-        _draws.back().parameters = material._state->parameters; _draws.back().textureParameters = material._state->textureParameters;
+        _draws.back().parameters = material._state->parameters; _draws.back().storage = material._state->storage; _draws.back().textureParameters = material._state->textureParameters;
         if (material._state->program->depthStencil.usesDepthTexture && !_draws.back().depthTexture)
         { _draws.pop_back(); throw std::logic_error("This material requires a depth texture."); }
     }

@@ -42,9 +42,12 @@ public abstract class ForgeParameterizedObject : ForgeObject
     public void SetTexture(string name, ForgeTexture? texture) => Parameters.SetTexture(name,texture);
     /// <summary>Loads Texture2D defaults through the application's asset resolver.</summary>
     public void LoadTextures(Func<string,ForgeTexture> loader) => Parameters.LoadTextures(loader);
+    /// <summary>Sets the named StorageBuffer property.</summary>
+    public void SetStorageBuffer(string name, ForgeStorageBuffer buffer) => Parameters.SetStorageBuffer(name, buffer);
+
     internal unsafe void FlushParameters()
     {
-        CheckUsable(); Parameters.ResolveDefaultTextures(Context!); Parameters.ValidateTextures(); if (!Parameters.Dirty) return;
+        CheckUsable(); Parameters.ResolveDefaultTextures(Context!); Parameters.ValidateResources(); if (!Parameters.Dirty) return;
         fixed (byte* bytes = Parameters.Data)
             ForgeNative.Check(_compute ? ForgeNative.SetComputeParameters(Handle,bytes,(uint)Parameters.Data.Length) : ForgeNative.SetMaterialParameters(Handle,bytes,(uint)Parameters.Data.Length));
         for (var index = 0; index < Parameters.Textures.Count; index++)
@@ -52,6 +55,11 @@ public abstract class ForgeParameterizedObject : ForgeObject
             var texture = Parameters.Textures[index]; var handle = texture is null ? 0ul : unchecked((ulong)texture.Handle.DangerousGetHandle().ToInt64());
             ForgeNative.Check(_compute ? ForgeNative.SetComputeTextureParameter(Handle,(uint)index,handle) : ForgeNative.SetMaterialTextureParameter(Handle,(uint)index,handle));
             GC.KeepAlive(texture);
+        }
+        if (Parameters.StorageBuffer is { } buffer)
+        {
+            ForgeNative.Check(_compute ? ForgeNative.SetComputeStorageBuffer(Handle, buffer.Handle) :
+                ForgeNative.SetMaterialStorageBuffer(Handle, buffer.Handle));
         }
         Parameters.Dirty = false;
     }

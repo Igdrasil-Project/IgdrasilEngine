@@ -42,6 +42,9 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         if (!TryParseDefinition(request, out var definition) || definition == null)
             return _fallbackLowerer.Lower(request);
 
+        if (definition.IsAbstract)
+            throw new ShaderCompilationException($"Abstract Rune shader '{definition.Name}' cannot be compiled on its own.");
+
         var pass = SelectPass(definition, request);
         var stage = pass.Stages.FirstOrDefault(item => item.Type == request.Stage.Type);
         if (stage == null)
@@ -103,6 +106,16 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             sourceBuilder.AppendLine("static float4x4 RuneProjection = transpose(float4x4(_RuneCameraColumns[0], _RuneCameraColumns[1], _RuneCameraColumns[2], _RuneCameraColumns[3]));");
             sourceBuilder.AppendLine("static float4x4 RuneInverseProjection = transpose(float4x4(_RuneCameraColumns[4], _RuneCameraColumns[5], _RuneCameraColumns[6], _RuneCameraColumns[7]));");
             sourceBuilder.Append(new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings));
+            var usesVolumes = ForgeVolumeShaderDeclarations.UsesIntervals(definition);
+            if (usesVolumes) ForgeVolumeShaderDeclarations.Validate(definition);
+            if (stage.Type != ShaderType.VertexShader &&
+                definition.Properties.Any(property => property.Name == ForgeVolumeShaderDeclarations.DepthEncodingProperty) &&
+                (pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null))
+            {
+                sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.RaySource);
+                sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.DepthSource);
+                if (usesVolumes) sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.IntervalSource);
+            }
         }
         else
         {
@@ -144,6 +157,23 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
                 code = main.Replace(code,$"[numthreads({execution.ThreadsX}, {execution.ThreadsY}, {execution.ThreadsZ})] void main(",1);
             }
         }
+        var modules = request.RuneModules.Count == 0 ? definition.Modules : request.RuneModules;
+        var instanceSchemas = RuneShaderDefinition.GetInstanceSchemas(modules).ToDictionary(schema => schema.Module, StringComparer.Ordinal);
+        if (!request.UseForgeParameters && instanceSchemas.Count != 0)
+            throw new ShaderCompilationException("Rune InstanceProperties require the Forge parameter layout.");
+        foreach (var module in modules)
+        {
+            var hasSchema = instanceSchemas.TryGetValue(module.Name, out var schema);
+            if (!hasSchema && string.IsNullOrWhiteSpace(module.Code)) continue;
+            var namespaces = module.Name.Split('/');
+            foreach (var name in namespaces) sourceBuilder.Append("namespace ").Append(name).AppendLine(" {");
+            if (hasSchema) new ForgeRuneInstanceLayout(schema!).WriteSlang(sourceBuilder);
+            sourceBuilder.Append("#line ").Append(module.FirstLine + 1).Append(" \"")
+                .Append(module.Document.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("\"");
+            sourceBuilder.AppendLine(module.Code);
+            foreach (var name in namespaces) sourceBuilder.AppendLine("}");
+        }
+
         var prefixLines = sourceBuilder.ToString().Count(character => character=='\n');
         if (!request.Stage.IsGenerated && (request.Stage.SourceMap ?? stage.SourceMap) is { } mapping)
         {
@@ -151,6 +181,7 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             sourceBuilder.AppendLine($"#line {mapping.FirstLine+1} \"{mapping.Document.Replace("\\","\\\\",StringComparison.Ordinal).Replace("\"","\\\"",StringComparison.Ordinal)}\"");
             code = mapping.RestoreIndentation(code);
         }
+        else if (modules.Count > 0) sourceBuilder.AppendLine("#line 1 \"generated-rune\"");
         sourceBuilder.AppendLine(code);
 
         var loweredStage = new ShaderStageDefinition(
@@ -170,8 +201,10 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             definition = RuneShaderDefinition.Parse(request.SourceCode!, request.SourcePath);
             return true;
         }
-        catch (FormatException)
+        catch (FormatException error)
         {
+            if (Regex.IsMatch(request.SourceCode!, @"(?m)^\s*(?:Abstract\s+)?Shader[ \t]+"""))
+                throw new ShaderCompilationException($"Rune definition '{request.GetSourceIdentifier()}': {error.Message}", error);
             definition = null;
             return false;
         }

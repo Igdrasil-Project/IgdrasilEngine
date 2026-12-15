@@ -26,6 +26,7 @@ namespace bifrost::forge::detail
         std::vector<Buffer*> meshBuffers;
         std::weak_ptr<TextureState> whiteTexture;
         Buffer* defaultParameters = nullptr;
+        Buffer* defaultStorage = nullptr;
         void EnsureParameterDefaults();
         Buffer& AcquireMeshBuffer(size_t bytes);
         void RecycleMeshBuffer(Buffer& buffer);

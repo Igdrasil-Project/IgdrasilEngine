@@ -52,6 +52,9 @@ namespace bifrost::forge
         if (_state && _state->external) throw std::logic_error("Published external textures are immutable.");
         if (!_state || !_state->image || !_state->owner)
             throw std::logic_error("Texture handle is empty.");
+        const auto& properties = _state->image->getProperties();
+        if (properties.type != ImageType::Image2D || properties.arrayLayers != 1)
+            throw std::logic_error("This update API only supports 2D textures.");
         if (data.width != _state->width || data.height != _state->height || data.srgb != _state->srgb ||
             !data.width || !data.height || uint64_t(data.width) * data.height > SIZE_MAX / 4 ||
             uint64_t(data.width) * data.height * 4 != data.rgba.size())

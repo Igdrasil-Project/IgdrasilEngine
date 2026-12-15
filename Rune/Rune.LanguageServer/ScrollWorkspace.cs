@@ -120,16 +120,7 @@ public sealed class ScrollWorkspace
         return Index(root).Duplicates.Contains(key) ? null : key;
     }
 
-    internal static string? LocalPath(string? document)
-    {
-        if (!Uri.TryCreate(document, UriKind.Absolute, out var uri) || !uri.IsFile) return null;
-        var path = uri.LocalPath;
-        // VS Code percent-encodes the drive colon. .NET then leaves the URI's leading slash.
-        if (OperatingSystem.IsWindows() && path.Length >= 4 && path[0] == '/' &&
-            char.IsAsciiLetter(path[1]) && path[2] == ':' && path[3] == '/')
-            path = path[1..];
-        return Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : null;
-    }
+    internal static string? LocalPath(string? document) => RuneDocumentPath.FromFileUri(document);
 
     private static string PathOf(string uri) => LocalPath(uri) ?? uri;
     private static string UriOf(string path) => new Uri(Path.GetFullPath(path)).AbsoluteUri;

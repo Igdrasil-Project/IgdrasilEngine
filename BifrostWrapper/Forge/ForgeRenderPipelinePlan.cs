@@ -16,7 +16,7 @@ public sealed class ForgeRenderPipelinePlan
     /// <exception cref="ArgumentException">The schedule cannot be executed as declared.</exception>
     public ForgeRenderPipelinePlan(IShaderDefinitionSource definition)
     {
-        ArgumentNullException.ThrowIfNull(definition);
+        ForgeMaterialCompiler.EnsureConcrete(definition);
         var targets = new Dictionary<string,ShaderRenderTargetDefinition>(StringComparer.Ordinal);
         foreach (var target in definition.RenderTargets)
         {

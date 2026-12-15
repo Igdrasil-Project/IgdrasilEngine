@@ -14,6 +14,7 @@ public sealed class ForgeParameterLayout
     public int ByteSize { get; }
     /// <summary>Number of named textures.</summary>
     public int TextureCount { get; }
+    internal string? StorageName { get; }
     /// <summary>Validates supported types, names, duplicates and portable resource limits.</summary>
     /// <param name="properties">Rune property declarations.</param>
     public ForgeParameterLayout(IEnumerable<ShaderPropertyDefinition> properties)
@@ -24,12 +25,21 @@ public sealed class ForgeParameterLayout
         {
             _ = property.CreateDefaultValue(); // Also validates metadata after deserialization, before any native allocation/upload.
             ValidateName(property.Name);
+            if (property.Type == ShaderPropertyType.StorageBuffer)
+            {
+                if (StorageName is not null || (string)property.CreateDefaultValue()! != "")
+                    throw new ArgumentException("Forge supports one StorageBuffer with an empty default.");
+                StorageName = property.Name;
+                if (!_entries.TryAdd(property.Name, (property, 0, -1)))
+                    throw new ArgumentException($"Duplicate property '{property.Name}'.");
+                continue;
+            }
             var slots = property.Type switch
             {
                 ShaderPropertyType.Float or ShaderPropertyType.Int or ShaderPropertyType.UInt or ShaderPropertyType.Bool or
                 ShaderPropertyType.Vector2 or ShaderPropertyType.Vector3 or ShaderPropertyType.Vector4 => 1,
                 ShaderPropertyType.Matrix2x2 => 2, ShaderPropertyType.Matrix3x3 => 3, ShaderPropertyType.Matrix4x4 => 4,
-                ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D => 0,
+                ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube => 0,
                 _ => throw new NotSupportedException($"Forge property '{property.Name}' has unsupported type {property.Type}.")
             };
             if (!_entries.TryAdd(property.Name,(property,offset,slots == 0 ? texture++ : -1))) throw new ArgumentException($"Duplicate property '{property.Name}'.");
@@ -64,7 +74,24 @@ public sealed class ForgeParameterLayout
         foreach (var property in Properties)
         {
             var entry = _entries[property.Name]; var slot = entry.Offset / 16;
-            if (entry.Texture >= 0) { builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {(property.Type == ShaderPropertyType.UIntTexture2D ? "[vk::image_format(\"unknown\")] " : "")}Sampler2D{(property.Type == ShaderPropertyType.UIntTexture2D ? "<uint4>" : "")} {property.Name};"); continue; }
+            if (property.Type == ShaderPropertyType.StorageBuffer)
+            {
+                builder.AppendLine($"[[vk::binding(15, 0)]] StructuredBuffer<uint> {property.Name};");
+                continue;
+            }
+            if (entry.Texture >= 0)
+            {
+                var sampler = property.Type switch
+                {
+                    ShaderPropertyType.Texture3D => "Sampler3D",
+                    ShaderPropertyType.TextureCube => "SamplerCube",
+                    ShaderPropertyType.UIntTexture2D => "Sampler2D<uint4>",
+                    _ => "Sampler2D"
+                };
+                var format = property.Type == ShaderPropertyType.UIntTexture2D ? "[vk::image_format(\"unknown\")] " : "";
+                builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {format}{sampler} {property.Name};");
+                continue;
+            }
             var type = property.Type switch
             {
                 ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",
@@ -96,6 +123,9 @@ public sealed class ForgeParameterLayout
                     "AmbientColor" => "RuneAmbientColor",
                     "AmbientIntensity" => "RuneAmbientIntensity",
                     "LightCount" => "RuneLightCount",
+                    "Time" => "RuneTime",
+                    "DeltaTime" => "RuneDeltaTime",
+                    "FrameIndex" => "RuneFrameIndex",
                     "ViewportSize" => "RuneViewportSize",
                     "InverseViewportSize" => "RuneInverseViewportSize",
                     "RenderTargetSize" => "RuneRenderTargetSize",
