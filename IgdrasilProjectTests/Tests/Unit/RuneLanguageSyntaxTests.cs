@@ -54,6 +54,7 @@ public class RuneLanguageSyntaxTests
         var items = RuneEditorFeatures.Complete(syntax, position);
         using var assertions = Assert.EnterMultipleScope();
         Assert.That(items.Any(item => item.Label == "RuneGetVolumeDescriptor"), Is.EqualTo(hasDepth));
+        Assert.That(items.Any(item => item.Label == "RuneGetVolumeDescriptorCount"), Is.EqualTo(hasDepth));
         Assert.That(items.Any(item => item.Label == "RuneGetVolumeInterval"), Is.EqualTo(hasDepth));
         Assert.That(items.Any(item => item.Label == "RuneGetVolumeRay"), Is.EqualTo(hasDepth));
         Assert.That(items.Any(item => item.Label == "RuneVolumeOverflowed"), Is.EqualTo(hasDepth));

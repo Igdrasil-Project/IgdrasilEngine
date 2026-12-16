@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force -Path "$testRoot/workspace","$testRoot/confi
 New-Item -ItemType Directory -Force -Path "$testRoot/config/options"|Out-Null
 [IO.File]::WriteAllText("$testRoot/config/options/ide.general.xml",'<application><component name="Registry"><entry key="ide.experimental.ui.onboarding" value="false" /></component></application>')
 [IO.File]::WriteAllText("$testRoot/config/options/AIOnboardingPromoWindowAdvisor.xml",'<application><component name="AIOnboardingPromoWindowAdvisor"><option name="shouldShowNextTime" value="NO" /><option name="wasShown" value="true" /></component></application>')
-[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $repoRoot 'artifacts/rune/rune-rider-0.9.1.zip'),"$testRoot/plugins",$true)
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $repoRoot 'artifacts/rune/rune-rider-0.9.2.zip'),"$testRoot/plugins",$true)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/test/resources/rider-test.rune') -Destination "$testRoot/workspace/rider-test.rune" -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot 'Rune/Tests/Assets/attachments.rune') -Destination "$testRoot/workspace/attachments.rune" -Force
 $classpath="$RiderHome/lib/*;$RiderHome/plugins/textmate-plugin/lib/modules/*;$testRoot/plugins/rune/lib/rune.jar"

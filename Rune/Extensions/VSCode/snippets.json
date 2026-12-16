@@ -1,4 +1,9 @@
 {
+  "Rune module instance properties": {
+    "prefix": "rune-instance-properties",
+    "body": ["InstanceProperties", "{", "    Float ${1:Density} = ${2:1.0}", "}", "$0"],
+    "description": "Declare named numeric values and defaults for each Forge Rune module instance."
+  },
   "Forge volume input properties": {
     "prefix": "rune-volume-inputs",
     "body": [

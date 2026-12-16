@@ -402,6 +402,10 @@ public class RuneEmbeddedSlangTests
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "field.runemodule"), """"
                 Module "Volume/Fields"
                 {
+                    InstanceProperties
+                    {
+                        Float InstanceGain = 1.0
+                    }
                     Source = """
                         struct DensityField
                         {
@@ -420,7 +424,8 @@ public class RuneEmbeddedSlangTests
             var code = """
                 float Sample(Volume::Fields::DensityField field)
                 {
-                    return field.CustomDensity + field.EvaluateCustom(0.5);
+                    let instance = Volume::Fields::GetInstanceProperties(4);
+                    return field.CustomDensity + field.EvaluateCustom(0.5) + instance.InstanceGain;
                 }
                 """;
             var text = standalone ? $$""""
@@ -454,6 +459,11 @@ public class RuneEmbeddedSlangTests
                 .Select(item => item.GetProperty("label").GetString()).ToArray();
             Assert.That(labels, Has.Some.StartWith("CustomDensity"));
             Assert.That(labels, Has.Some.StartWith("EvaluateCustom"));
+
+            position = source.Position(text.IndexOf("instance.InstanceGain", StringComparison.Ordinal) + "instance.".Length);
+            var instanceCompletion = await Request("textDocument/completion", new { textDocument = new { uri }, position });
+            Assert.That(instanceCompletion.EnumerateArray().Any(item =>
+                item.GetProperty("label").GetString()!.StartsWith("InstanceGain", StringComparison.Ordinal)), Is.True);
 
             position = source.Position(text.IndexOf("field.EvaluateCustom", StringComparison.Ordinal) + "field.Evaluate".Length);
             var hover = await Request("textDocument/hover", new { textDocument = new { uri }, position });

@@ -27,16 +27,21 @@ Textual Enum 0.8.0 поддерживает automatic indices, explicit values �
 После установки пакета перезапусти Rune Language Server или IDE. Если задан
 собственный `serverPath`, обнови этот сервер тоже: он заменяет bundled server.
 
+В 0.9.2 редакторы распознают InstanceProperties и показывают типы и значения по умолчанию.
+В Slang доступны подсказки полей структуры, функций GetInstanceProperties и TryGetInstanceProperties.
+В объёмном проходе также доступна RuneGetVolumeDescriptorCount.
+[Параметры экземпляров и привязка реализаций](../modular-programs/).
+
 ## VS Code
 
 Для операций внутри shader bodies используются автоматически подготовленные slangd и clang-format;
 настройки для обеих IDE описаны в [Slang guide](../slang/).
 
-Артефакт: [igdrasil-rune-0.9.1.vsix](../../../artifacts/rune/igdrasil-rune-0.9.1.vsix).
+Артефакт: [igdrasil-rune-0.9.2.vsix](../../../artifacts/rune/igdrasil-rune-0.9.2.vsix).
 Установи через Extensions → Install from VSIX либо:
 
 ~~~powershell
-code --install-extension artifacts/rune/igdrasil-rune-0.9.1.vsix
+code --install-extension artifacts/rune/igdrasil-rune-0.9.2.vsix
 ~~~
 
 Manifest: VS Code ^1.96.0; фактически проверен VS Code 1.150.0. Общий LSP client
@@ -71,7 +76,7 @@ shader bodies/regions.
 
 ## Rider
 
-Артефакт: [rune-rider-0.9.1.zip](../../../artifacts/rune/rune-rider-0.9.1.zip).
+Артефакт: [rune-rider-0.9.2.zip](../../../artifacts/rune/rune-rider-0.9.2.zip).
 Settings → Plugins → Install Plugin from Disk, выбери ZIP и перезапусти IDE.
 Нужен bundled TextMate plugin. Rune plugin регистрирует общую grammar bundle
 и запускает тот же LSP для `.rune`. Настройки: Languages & Frameworks → Rune.
@@ -85,7 +90,7 @@ config/system/plugins directories, не меняя пользовательск�
 
 ## TextMate fallback
 
-[rune-textmate-0.9.1.zip](../../../artifacts/rune/rune-textmate-0.9.1.zip) можно
+[rune-textmate-0.9.2.zip](../../../artifacts/rune/rune-textmate-0.9.2.zip) можно
 распаковать и импортировать через Settings → Editor → TextMate Bundles → Add.
 Выбирай каталог с package.json и syntaxes/. Это поддерживаемый механизм
 [Rider TextMate Bundles](https://www.jetbrains.com/help/rider/TextMate_Bundles.html).

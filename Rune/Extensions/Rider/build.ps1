@@ -22,12 +22,12 @@ $shared=Join-Path $PSScriptRoot '../Shared'
 Copy-Item -LiteralPath "$shared/rune.tmLanguage.json","$shared/slang.tmLanguage.json","$shared/scroll.tmLanguage.json" -Destination "$stage/bundle/syntaxes" -Force
 Copy-Item -LiteralPath "$shared/language-configuration.json","$shared/scroll-language-configuration.json","$shared/SLANG-GRAMMAR-LICENSE.txt","$shared/APACHE-2.0.txt","$shared/YAMLDOTNET-LICENSE.txt","$shared/THIRD-PARTY-NOTICES.md" -Destination "$stage/bundle" -Force
 @'
-{"name":"rune-textmate","displayName":"Rune","version":"0.9.1","contributes":{"languages":[{"id":"rune","extensions":[".rune",".runemodule",".runebase"],"configuration":"./language-configuration.json"},{"id":"scroll","extensions":[".scroll"],"configuration":"./scroll-language-configuration.json"}],"grammars":[{"language":"scroll","scopeName":"source.scroll","path":"./syntaxes/scroll.tmLanguage.json"},{"language":"rune","scopeName":"source.rune","path":"./syntaxes/rune.tmLanguage.json"},{"scopeName":"source.slang","path":"./syntaxes/slang.tmLanguage.json"}]}}
+{"name":"rune-textmate","displayName":"Rune","version":"0.9.2","contributes":{"languages":[{"id":"rune","extensions":[".rune",".runemodule",".runebase"],"configuration":"./language-configuration.json"},{"id":"scroll","extensions":[".scroll"],"configuration":"./scroll-language-configuration.json"}],"grammars":[{"language":"scroll","scopeName":"source.scroll","path":"./syntaxes/scroll.tmLanguage.json"},{"language":"rune","scopeName":"source.rune","path":"./syntaxes/rune.tmLanguage.json"},{"scopeName":"source.slang","path":"./syntaxes/slang.tmLanguage.json"}]}}
 '@ | Set-Content "$stage/bundle/package.json"
 dotnet publish "$repoRoot/Rune/Rune.LanguageServer/Rune.LanguageServer.csproj" -c Release --no-restore --self-contained false -o "$stage/server"
 if($LASTEXITCODE -ne 0){throw 'Bundled language server publish failed.'}
-$pluginZip=Join-Path $repoRoot 'artifacts/rune/rune-rider-0.9.1.zip'
-$bundleZip=Join-Path $repoRoot 'artifacts/rune/rune-textmate-0.9.1.zip'
+$pluginZip=Join-Path $repoRoot 'artifacts/rune/rune-rider-0.9.2.zip'
+$bundleZip=Join-Path $repoRoot 'artifacts/rune/rune-textmate-0.9.2.zip'
 if(Test-Path -LiteralPath $pluginZip){Remove-Item -LiteralPath $pluginZip}
 if(Test-Path -LiteralPath $bundleZip){Remove-Item -LiteralPath $bundleZip}
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $build 'stage'),$pluginZip)

@@ -51,7 +51,7 @@ npm.cmd run package
 Pop-Location
 ~~~
 
-Артефакт: artifacts/rune/igdrasil-rune-0.9.1.vsix. npm dependency versions
+Артефакт: artifacts/rune/igdrasil-rune-0.9.2.vsix. npm dependency versions
 зафиксированы package-lock.json. prepare-shared копирует единую grammar и все
 upstream notices/licenses. Third-party Slang grammar остаётся unmodified snapshot.
 Не редактируй generated copies в VSCode/syntaxes или Rider/build.
@@ -70,8 +70,8 @@ Rune/Extensions/Rider/test-ide.ps1 -RiderHome D:/JetBrains/Rider -SlangCompilerP
 ~~~
 
 build.ps1 использует javac из целевого Rider SDK/JBR, проверенные LSP и TextMate
-APIs, публикует общий server и создаёт artifacts/rune/rune-rider-0.9.1.zip
-и rune-textmate-0.9.1.zip. Build platform для этих scripts — Windows PowerShell.
+APIs, публикует общий server и создаёт artifacts/rune/rune-rider-0.9.2.zip
+и rune-textmate-0.9.2.zip. Build platform для этих scripts — Windows PowerShell.
 Plugin targets Rider 262.*; новый IDE требует отдельной API/compatibility проверки.
 
 test-ide.ps1 разворачивает release ZIP в изолированный profile и отдельный
