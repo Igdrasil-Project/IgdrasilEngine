@@ -18,7 +18,7 @@ internal sealed partial class SlangLanguageService
         }
     }
 
-    internal async Task<object> SemanticTokens(RuneSyntaxResult syntax,RuneServerOptions options,CancellationToken token)
+    internal async Task<object> SemanticTokens(RuneEditorSnapshot syntax,RuneServerOptions options,CancellationToken token)
     {
         return await Run<object>(options,token,async deadline=>
         {

@@ -15,6 +15,8 @@ public sealed class ScrollWorkspace
     private readonly List<string> _roots = [];
     private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".bmp", ".hdr", ".tga", ".nic"];
+    private static readonly string[] ScrollProperties = ["version", "name", "type", "shader", "parent", "parameters"];
+
     /// <summary>Sets workspace roots. Conventional Assets directories supply canonical project-relative keys.</summary>
     public void SetRoots(IEnumerable<string> roots)
     {
@@ -158,7 +160,7 @@ public sealed class ScrollWorkspace
             if (definitions.TryGetValue(key, out var cached)) return cached;
             if (!sources.TryGetValue(key, out var source)) return null;
             return definitions[key] = IsScroll(source.Document) ? new ScrollAsset(source.Text, source.Document)
-                : Path.GetExtension(PathOf(source.Document)).ToLowerInvariant() is ".rune" or ".shader" ? RuneSyntaxAnalyzer.Analyze(source).Definition : source;
+                : Path.GetExtension(PathOf(source.Document)).ToLowerInvariant() is ".rune" or ".shader" ? RuneEditorSnapshot.Create(source).Definition : source;
         }
         return new(Lookup, (key, property) =>
         {
@@ -209,7 +211,7 @@ public sealed class ScrollWorkspace
         var key = document?.ShaderReference ?? effective?.ShaderReference;
         if (key is null && document?.ParentReference is { } parent)
             try { key = Resolver(sources).Resolve(parent).ShaderReference; } catch (ScrollException) { }
-        var shader = key is not null && sources.TryGetValue(key, out var rune) ? RuneSyntaxAnalyzer.Analyze(rune).Definition : null;
+        var shader = key is not null && sources.TryGetValue(key, out var rune) ? RuneEditorSnapshot.Create(rune).Definition : null;
         return (document, shader, effective);
     }
     /// <summary>Context-aware schema, property, enum, boolean and category-filtered asset completion.</summary>
@@ -225,12 +227,15 @@ public sealed class ScrollWorkspace
         IEnumerable<RuneCompletionItem> Assets(string extension) => sources.Where(pair => Path.GetExtension(PathOf(pair.Value.Document)).Equals(extension, StringComparison.OrdinalIgnoreCase)).Select(pair => Item(pair.Key, pair.Value.Document));
         if (!nested)
         {
-            if (colon < 0) return new[] {"version", "name", "type", "shader", "parent", "parameters"}.Select(field => Item(field, RootDocumentation(field), field + ": ")).ToArray();
-            if (key == "shader") return Assets(".rune").Concat(Assets(".shader")).ToArray();
-            if (key == "parent") return Assets(".scroll").Where(item => item.Label != Key(PathOf(source.Document))).ToArray();
-            if (key == "type") return [Item("Pipeline", "Configured Rune graphics/compute pass schedule")];
-            if (key == "version") return [Item("1", "Scroll v1")];
-            return [];
+            if (colon < 0) return ScrollProperties.Select(field => Item(field, RootDocumentation(field), field + ": ")).ToArray();
+            return key switch
+            {
+                "shader" => Assets(".rune").Concat(Assets(".shader")).ToArray(),
+                "parent" => Assets(".scroll").Where(item => item.Label != Key(PathOf(source.Document))).ToArray(),
+                "type" => [Item("Pipeline", "Configured Rune graphics/compute pass schedule")],
+                "version" => [Item("1", "Scroll v1")],
+                _ => []
+            };
         }
         var (document, shader, effective) = Contract(source, sources, position.Line);
         if (shader is null) return [];

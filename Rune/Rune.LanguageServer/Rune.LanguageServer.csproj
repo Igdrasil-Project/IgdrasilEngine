@@ -1,1 +1,18 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><LangVersion>latest</LangVersion><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Rune.Backends.Slang/Rune.Backends.Slang.csproj" /></ItemGroup><ItemGroup><EmbeddedResource Include="toolchain.json" LogicalName="Rune.Toolchain.json" /></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>IgdrasilEngine.RuneTooling</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="toolchain.json" LogicalName="Rune.Toolchain.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BifrostVulkan\BifrostVulkan.csproj" />
+    <ProjectReference Include="..\..\BifrostWrapper\BifrostWrapper.csproj" />
+    <ProjectReference Include="..\Rune.Core\Rune.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -125,28 +125,25 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
             if (File.Exists(path))
             {
                 includeDirectories.Add(Path.GetDirectoryName(path)!);
-                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, path, File.ReadAllText(path));
+                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, path, File.ReadAllText(path)) { SourceMap = stage.SourceMap, IsGenerated = stage.IsGenerated };
             }
             else if (stage.Code != null)
-                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code);
+                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code) { SourceMap = stage.SourceMap, IsGenerated = stage.IsGenerated };
             else
                 throw new ShaderCompilationException($"Shader '{label}' is missing stage source '{path}'.");
         }
         if (sourceDirectory != null && !includeDirectories.Contains(sourceDirectory))
             includeDirectories.Add(sourceDirectory);
+        RuneShaderDefinition? resolved = null;
         if (stage.Language == ShaderSourceLanguage.Rune)
         {
-            var sourceMap = stage.SourceMap;
-            var isGenerated = stage.IsGenerated;
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code) { SourceMap = sourceMap, IsGenerated = isGenerated };
-            var rune = new RuneShaderDefinition(definition.Name,definition.Properties,definition.Bindings,[new ShaderPassDefinition(pass.Name, [stage], pass.RenderState,pass.Execution)],definition.RenderTargets);
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null,
-                rune.ToEditable(definition.Name ?? "ForgeMaterial")) { SourceMap = sourceMap, IsGenerated = isGenerated };
+            resolved = definition as RuneShaderDefinition ?? new RuneShaderDefinition(definition.Name,
+                definition.Properties, definition.Bindings, [pass], definition.RenderTargets);
         }
         try
         {
             var result = _library.Compile(new ShaderCompilationRequest(_target, stage, label) { UseForgeParameters = true, IncludeDirectories = includeDirectories,
-                RuneModules = definition is RuneShaderDefinition runeDefinition ? runeDefinition.Modules : [] });
+                RuneDefinition = resolved, PassName = pass.Name });
             foreach (var message in result.Warnings) warning?.Invoke($"{label}: {message}");
             var artifacts = result.Artifacts.Where(a => a.Stage == type).ToArray();
             if (artifacts.Length != 1)

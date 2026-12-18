@@ -14,7 +14,7 @@ public class RuneLanguageServerTests
         var root=new DirectoryInfo(AppContext.BaseDirectory);
         while(root is not null && !File.Exists(Path.Combine(root.FullName,"Rune","Rune.LanguageServer","Rune.LanguageServer.csproj"))) root=root.Parent;
         Assert.That(root,Is.Not.Null);
-        var server=Path.Combine(root!.FullName,"Rune","Rune.LanguageServer","bin","Release","net8.0","Rune.LanguageServer.dll");
+        var server=Path.Combine(root!.FullName,"Rune","Rune.LanguageServer","bin",LspTestEnvironment.Configuration,"net8.0","Rune.LanguageServer.dll");
         var remote=Environment.GetEnvironmentVariable("RUNE_TEST_SERVER_COMMAND");
         var command=remote is null?new[]{"dotnet",server}:JsonSerializer.Deserialize<string[]>(remote)!;
         var start=new ProcessStartInfo(command[0]) {RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true};
@@ -26,10 +26,10 @@ public class RuneLanguageServerTests
         {
             var client=new LspConnection(process.StandardOutput.BaseStream,process.StandardInput.BaseStream);
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            var uri="untitled:protocol.rune";
+            var uri=new Uri(Path.Combine(Path.GetTempPath(), "rune-protocol-"+Guid.NewGuid().ToString("N")+".rune")).AbsoluteUri;
             var valid=RuneLanguageTestSource.Basic.Replace("MissingIdentifier","mul(RuneProjection,float4(uv,0,1))").Replace("DepthTest Off","DepthCompare Less\n        DepthTest Off");
             var remoteTool=Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGC");
-            var tool=remoteTool ?? Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");
+            var tool=remoteTool ?? LspTestEnvironment.Compiler();
             var hasCompiler=remoteTool is not null || File.Exists(tool);
             await Send("initialize",new {initializationOptions=new {autoDownloadTools=false,slangCompilerPath=tool ?? "slangc",slangDiagnostics=hasCompiler,slangLanguageServices=false,diagnosticDebounce=20,compilationTimeout=10000}},1);
             var initialization=await Response(1); Assert.That(initialization.GetProperty("result").GetProperty("capabilities").GetProperty("positionEncoding").GetString(),Is.EqualTo("utf-16"));
@@ -78,18 +78,18 @@ public class RuneLanguageServerTests
             await Send("textDocument/references",new {textDocument=new {uri},position=gain,context=new {includeDeclaration=true}},8);
             Assert.That((await Response(8)).GetProperty("result").GetArrayLength(),Is.EqualTo(1));
             await Send("textDocument/prepareRename",new {textDocument=new {uri},position=gain},9);
-            Assert.That((await Response(9)).GetProperty("result").GetProperty("placeholder").GetString(),Is.EqualTo("Gain"));
+            Assert.That((await Response(9)).GetProperty("result").ValueKind,Is.EqualTo(JsonValueKind.Null));
             await Send("textDocument/rename",new {textDocument=new {uri},position=gain,newName="Exposure"},10);
-            var rename=(await Response(10)).GetProperty("result").GetProperty("documentChanges")[0];
-            Assert.That(rename.GetProperty("textDocument").GetProperty("version").GetInt32(),Is.EqualTo(21));
-            Assert.That(rename.GetProperty("edits")[0].GetProperty("newText").GetString(),Is.EqualTo("Exposure"));
+            var rename=(await Response(10, true)).GetProperty("error");
+            Assert.That(rename.GetProperty("code").GetInt32(),Is.EqualTo(-32803));
+            Assert.That(rename.GetProperty("message").GetString(),Does.Contain("complete embedded-language reference resolution"));
             await Send("textDocument/formatting",new {textDocument=new {uri},options=new {tabSize=2,insertSpaces=true}},11);
             Assert.That((await Response(11)).GetProperty("result")[0].GetProperty("newText").GetString(),Does.Contain("  Properties"));
             await Send("textDocument/didSave",new {textDocument=new {uri},text=valid});
             await Diagnostics(21,false);
             if(remote is null && hasCompiler)
             {
-                var fake=Path.Combine(root.FullName,"Rune","Tests","Fixtures","CompilerFixture","bin","Release","net8.0","CompilerFixture"+(OperatingSystem.IsWindows()?".exe":""));
+                var fake=Path.Combine(root.FullName,"Rune","Tests","Fixtures","CompilerFixture","bin",LspTestEnvironment.Configuration,"net8.0","CompilerFixture"+(OperatingSystem.IsWindows()?".exe":""));
                 await Send("workspace/didChangeConfiguration",new {settings=new {rune=new {slangCompilerPath=fake,slangDiagnostics=true,diagnosticDebounce=20,compilationTimeout=1000}}});
                 await Send("textDocument/didChange",new {textDocument=new {uri,version=22},contentChanges=new[]{new {text=valid}}});
                 await Diagnostics(22,false);
@@ -112,12 +112,12 @@ public class RuneLanguageServerTests
             await Send("exit",new { }); await process.WaitForExitAsync(timeout.Token); Assert.That(process.ExitCode,Is.Zero,await errors);
 
             Task Send(string method,object parameters,int? id=null)=>id is null ? client.SendAsync(new {jsonrpc="2.0",method,@params=parameters}) : client.SendAsync(new {jsonrpc="2.0",id,method,@params=parameters});
-            async Task<JsonElement> Response(int id)
+            async Task<JsonElement> Response(int id,bool expectError=false)
             {
                 while(true)
                 {
                     var message=(await client.ReadAsync(timeout.Token))!.Value;
-                    if(message.TryGetProperty("id",out var responseId) && responseId.GetInt32()==id) { Assert.That(message.TryGetProperty("error",out var error),Is.False,error.ToString()); return message; }
+                    if(message.TryGetProperty("id",out var responseId) && responseId.GetInt32()==id) { Assert.That(message.TryGetProperty("error",out var error),Is.EqualTo(expectError),error.ValueKind==JsonValueKind.Undefined?"":error.ToString()); return message; }
                     if(message.TryGetProperty("params",out var parameters) && parameters.TryGetProperty("version",out var version)) Assert.That(version.GetInt32(),Is.GreaterThanOrEqualTo(21),"An obsolete result arrived after version 21 was published.");
                 }
             }

@@ -1,4 +1,4 @@
-﻿namespace SynLex.LexicalAnalysis;
+namespace SynLex.LexicalAnalysis;
 
 /// <summary>
 /// Правило лексического анализа для распознавания токенов.
@@ -11,7 +11,7 @@ public interface ILexerRule
     /// <param name="content">Исходный текст для анализа</param>
     /// <param name="position">Текущая позиция в тексте</param>
     /// <param name="context">Контекст лексического анализа для хранения состояния</param>
-    /// <returns>Кортеж: (сдвиг позиции, распознанный токен или null)</returns>
+    /// <returns>Кортеж: (0, null) — нет совпадения; положительный сдвиг и null — пропуск текста; положительный сдвиг и токен — совпадение</returns>
     public (int shift, Token? token) Apply(
         string content, int position, 
         Dictionary<string, object> context

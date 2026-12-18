@@ -3,7 +3,7 @@
   "displayName": "Igdrasil Rune",
   "description": "Rune shader language, embedded Slang and shared language server.",
   "publisher": "igdrasil",
-  "version": "0.9.2",
+  "version": "0.10.1",
   "license": "UNLICENSED",
   "engines": {
     "vscode": "^1.96.0"
@@ -24,7 +24,7 @@
   "scripts": {
     "prepare-shared": "node scripts/prepare.mjs",
     "test": "node test/grammar.cjs && node test/run.cjs",
-    "package": "npm run prepare-shared && vsce package --allow-missing-repository --out ../../../artifacts/rune/igdrasil-rune-0.9.2.vsix"
+    "package": "npm run prepare-shared && vsce package --allow-missing-repository --out ../../../artifacts/rune/igdrasil-rune-0.10.1.vsix"
   },
   "dependencies": {
     "vscode-languageclient": "9.0.1"

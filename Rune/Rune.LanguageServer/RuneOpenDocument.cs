@@ -8,7 +8,7 @@ internal sealed class RuneOpenDocument(RuneSourceText source,int version)
     internal RuneSourceText Source { get; }=source;
     internal int Version { get; }=version;
     internal CancellationTokenSource Cancellation { get; }=new();
-    internal RuneSyntaxResult? Syntax;
+    internal RuneEditorSnapshot? Syntax;
     internal IReadOnlyList<RuneDiagnostic> LatestDiagnostics=[];
     internal HashSet<string> ExternalDiagnostics { get; }=new(StringComparer.Ordinal);
 }

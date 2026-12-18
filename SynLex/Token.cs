@@ -1,4 +1,4 @@
-﻿namespace SynLex;
+namespace SynLex;
 
 /// <summary>
 /// Позиция в исходном тексте: строка и столбец
@@ -19,6 +19,10 @@ public readonly struct Token(string content, int type, TextPosition position)
     public string Content { get; } = content;
     public int Type { get; } = type;
     public TextPosition Position { get; } = position;
+
+    public int Offset { get; init; } = -1;
+    public int Length { get; init; } = content.Length;
+    public int EndOffset => Offset < 0 ? -1 : Offset + Length;
 
     public override string ToString() => $"{Position} {Type}({Content})";
 }

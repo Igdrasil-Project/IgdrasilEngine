@@ -24,7 +24,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\Rune\Rune.Backends.Slang\Rune.Backends.Slang.csproj" />
         <ProjectReference Include="..\Rune\Rune.LanguageServer\Rune.LanguageServer.csproj" />
         <ProjectReference Include="..\Rune\Tests\Fixtures\CompilerFixture\CompilerFixture.csproj" ReferenceOutputAssembly="false" />
         <Using Include="NUnit.Framework"/>

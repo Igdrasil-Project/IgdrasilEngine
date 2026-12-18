@@ -56,7 +56,7 @@ public class ScrollLanguageServerTests
         var parentUri = new Uri(parentPath).AbsoluteUri;
         var shaderUri = new Uri(Path.Combine(workspace, "Assets/Shaders/Test.rune")).AbsoluteUri;
         var text = "version: 1\nname: Child\nparent: Parent\nparameters:\n  Gain: 0.5\n  Mode: High\n  Albedo: white\n";
-        var command = Environment.GetEnvironmentVariable("RUNE_TEST_SERVER_COMMAND") is { } remote ? JsonSerializer.Deserialize<string[]>(remote)! : new[] {"dotnet", Path.Combine(root!.FullName, "Rune/Rune.LanguageServer/bin/Release/net8.0/Rune.LanguageServer.dll")};
+        var command = Environment.GetEnvironmentVariable("RUNE_TEST_SERVER_COMMAND") is { } remote ? JsonSerializer.Deserialize<string[]>(remote)! : new[] {"dotnet", Path.Combine(root!.FullName, "Rune", "Rune.LanguageServer", "bin", LspTestEnvironment.Configuration, "net8.0", "Rune.LanguageServer.dll")};
         var start = new ProcessStartInfo(command[0]) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in command.Skip(1)) start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
@@ -137,7 +137,7 @@ public class ScrollLanguageServerTests
         var workspace = new ScrollWorkspace();
         var shader = new RuneSourceText("untitled:Test.rune", Shader);
         var source = new RuneSourceText("untitled:Config.scroll", "version: 1\nname: Test\ntype: Pipeline\nshader: untitled:Test\nparameters:\n  Ga");
-        var choices = workspace.Complete(source, new(5, 4), [shader, source]);
+        var choices = workspace.Complete(source, new RunePosition(5, 4), [shader, source]);
         Assert.That(choices.Select(c => c.Label), Does.Contain("Gain").And.Contain("Mode"));
         Assert.That(choices.First(c => c.Label == "Gain").Detail, Does.Contain("Range").And.Contain("0.5"));
         Assert.That(workspace.Complete(new(source.Document, "sh"), new(0, 2), [shader]).Select(c => c.Label), Does.Contain("shader").And.Contain("parent"));

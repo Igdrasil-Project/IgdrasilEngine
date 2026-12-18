@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>IgdrasilProjectTests</AssemblyName>
+    <BifrostNativeDirectory>../../../Bifrost/bin/x64/Release</BifrostNativeDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.5.1" />
+    <PackageReference Include="NUnit" Version="4.6.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
+    <Using Include="NUnit.Framework" />
+    <ProjectReference Include="../../../BifrostWrapper/BifrostWrapper.csproj" />
+    <ProjectReference Include="../../../BifrostVulkan/BifrostVulkan.csproj" />
+    <Compile Include="../../../IgdrasilProjectTests/Tests/Integration/RuneInstanceLifecycleTests.cs" Link="RuneInstanceLifecycleTests.cs" />
+    <Compile Include="../../../IgdrasilProjectTests/Tests/Integration/ForgeVolumeBoundsIntegrationTests.cs" Link="ForgeVolumeBoundsIntegrationTests.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(BifrostNativeDirectory)/Bifrost.dll"
+          Link="Bifrost.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -26,7 +26,12 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
     }
 
     /// <inheritdoc />
-    public RuneToSlangLoweringResult Lower(ShaderCompilationRequest request)
+    public RuneToSlangLoweringResult Lower(ShaderCompilationRequest request) => LowerCore(request, false);
+
+    /// <summary>Produces an editor-only Slang projection, including incomplete abstract shaders.</summary>
+    public RuneToSlangLoweringResult LowerForEditor(ShaderCompilationRequest request) => LowerCore(request, true);
+
+    private RuneToSlangLoweringResult LowerCore(ShaderCompilationRequest request, bool editorPreview)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -36,17 +41,18 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
                 $"Rune lowerer expected '{ShaderSourceLanguage.Rune}', but got '{request.Language}'.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.SourceCode))
+        if (request.RuneDefinition is null && string.IsNullOrWhiteSpace(request.SourceCode))
             return _fallbackLowerer.Lower(request);
 
-        if (!TryParseDefinition(request, out var definition) || definition == null)
+        var definition = request.RuneDefinition;
+        if (definition is null && (!TryParseDefinition(request, out definition) || definition == null))
             return _fallbackLowerer.Lower(request);
 
-        if (definition.IsAbstract)
+        if (definition.IsAbstract && !editorPreview)
             throw new ShaderCompilationException($"Abstract Rune shader '{definition.Name}' cannot be compiled on its own.");
 
         var pass = SelectPass(definition, request);
-        var stage = pass.Stages.FirstOrDefault(item => item.Type == request.Stage.Type);
+        var stage = request.RuneDefinition is not null ? request.Stage : pass.Stages.FirstOrDefault(item => item.Type == request.Stage.Type);
         if (stage == null)
         {
             throw new ShaderCompilationException(
@@ -157,12 +163,19 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
                 code = main.Replace(code,$"[numthreads({execution.ThreadsX}, {execution.ThreadsY}, {execution.ThreadsZ})] void main(",1);
             }
         }
-        var modules = request.RuneModules.Count == 0 ? definition.Modules : request.RuneModules;
-        var instanceSchemas = RuneShaderDefinition.GetInstanceSchemas(modules).ToDictionary(schema => schema.Module, StringComparer.Ordinal);
+        var modules = request.RuneModules.Count == 0 ? definition.GetModulesForStage(pass.Name, stage.Type) : request.RuneModules;
+        if (editorPreview && definition.IsAbstract && !stage.IsGenerated)
+            modules = definition.GetEditorContractModules(modules);
+        // Schema tags belong to the entire linked program, not the selected stage.
+        var instanceSchemas = (definition.InstanceSchemas.Count != 0
+            ? definition.InstanceSchemas : RuneShaderDefinition.GetInstanceSchemas(modules))
+            .ToDictionary(schema => schema.Module, StringComparer.Ordinal);
         if (!request.UseForgeParameters && instanceSchemas.Count != 0)
             throw new ShaderCompilationException("Rune InstanceProperties require the Forge parameter layout.");
         foreach (var module in modules)
         {
+            // Generated fullscreen vertex code does not call user module functions.
+            if (stage.IsGenerated && stage.Type == ShaderType.VertexShader && pass.Execution?.Draw == ShaderPassDrawMode.Fullscreen) continue;
             var hasSchema = instanceSchemas.TryGetValue(module.Name, out var schema);
             if (!hasSchema && string.IsNullOrWhiteSpace(module.Code)) continue;
             var namespaces = module.Name.Split('/');

@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>org.igdrasil.rune</id>
   <name>Rune Shader Language</name>
-  <version>0.9.2</version>
+  <version>0.10.1</version>
   <vendor>Igdrasil</vendor>
   <description>Rune shader definitions, embedded Slang highlighting and shared language server.</description>
   <idea-version since-build="262" until-build="262.*"/>
@@ -15,4 +15,3 @@
     <textmate.bundleProvider implementation="org.igdrasil.rune.RuneTextMateProvider"/>
   </extensions>
 </idea-plugin>
-

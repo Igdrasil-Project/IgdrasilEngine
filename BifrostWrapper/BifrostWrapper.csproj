@@ -26,9 +26,10 @@
     </ItemGroup>
 
     <ItemGroup>
-      <ProjectReference Include="..\Rune\Rune.Core\Rune.Core.csproj" />
       <ProjectReference Include="..\IgdrasilLogging\IgdrasilLogging.csproj" />
       <ProjectReference Include="..\IgdrasilMath\IgdrasilMath.csproj" />
+      <ProjectReference Include="..\Rune\Rune.Core\Rune.Core.csproj" />
+      <ProjectReference Include="..\SynLex\SynLex.csproj" />
     </ItemGroup>
 
 </Project>

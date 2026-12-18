@@ -21,7 +21,7 @@ public sealed partial class RuneLanguageServer
     }
     private RuneSourceText[] ScrollSources() => _documents.Values.Select(document => document.Source).ToArray();
 
-    private string? HoverRune(RuneSyntaxResult syntax, RunePosition position)
+    private string? HoverRune(RuneEditorSnapshot syntax, RunePosition position)
     {
         var header = RuneSymbolProvider.GetSymbols(syntax).FirstOrDefault(symbol => symbol.Category == "Shader");
         if (header is not null && position.Line == header.Range.Start.Line && position.Line == header.SelectionRange.End.Line &&

@@ -1,9 +1,11 @@
+using IgdrasilEngine.RuneTooling.Core.LanguageServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using IgdrasilEngine.RuneTooling.Core;
+using IgdrasilEngine.RuneTooling.Core.Lexer;
 using IgdrasilEngine.RuneTooling.Syntax;
 
 namespace IgdrasilEngine.RuneTooling.LanguageServer;
@@ -18,7 +20,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
     private SlangProcessClient? _client;
     private string? _configuration;
 
-    internal async Task<IReadOnlyList<JsonObject>> Complete(RuneSyntaxResult syntax, RunePosition position, RuneServerOptions options, CancellationToken token)
+    internal async Task<IReadOnlyList<JsonObject>> Complete(RuneEditorSnapshot syntax, RunePosition position, RuneServerOptions options, CancellationToken token)
     {
         var body = BodyAt(syntax, position);
         if (body is null) return [];
@@ -41,7 +43,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         });
     }
 
-    internal async Task<JsonObject?> ResolveCompletion(RuneSyntaxResult syntax, JsonElement item, RuneServerOptions options, CancellationToken token)
+    internal async Task<JsonObject?> ResolveCompletion(RuneEditorSnapshot syntax, JsonElement item, RuneServerOptions options, CancellationToken token)
     {
         if (!item.TryGetProperty("data", out var data) || !data.TryGetProperty("sourceHash", out var hash)) return JsonNode.Parse(item.GetRawText())!.AsObject();
         if(hash.GetString()!=SourceHash(syntax.Source.Text)) throw new InvalidOperationException("Completion belongs to an older Rune document version; request completion again.");
@@ -59,7 +61,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         });
     }
 
-    internal async Task<JsonNode?> Describe(RuneSyntaxResult syntax, string method, RunePosition position, RuneServerOptions options, CancellationToken token)
+    internal async Task<JsonNode?> Describe(RuneEditorSnapshot syntax, string method, RunePosition position, RuneServerOptions options, CancellationToken token)
     {
         var body = BodyAt(syntax, position);
         if (body is null) return null;
@@ -115,7 +117,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         else if (node is JsonArray array) foreach (var child in array.Where(item => item is not null)) CleanDocumentation(child!, projection);
     }
 
-    internal async Task<object?> Navigate(RuneSyntaxResult syntax, string method, RunePosition position, string? newName, bool includeDeclaration, RuneServerOptions options, CancellationToken token)
+    internal async Task<object?> Navigate(RuneEditorSnapshot syntax, string method, RunePosition position, string? newName, bool includeDeclaration, RuneServerOptions options, CancellationToken token)
     {
         var body = BodyAt(syntax, position);
         if (body is null) return null;
@@ -154,13 +156,13 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         });
     }
 
-    internal async Task<IReadOnlyList<RuneTextEdit>> Format(RuneSyntaxResult syntax, int tabSize, bool spaces, RuneServerOptions options, CancellationToken token)
+    internal async Task<IReadOnlyList<RuneTextEdit>> Format(RuneEditorSnapshot syntax, int tabSize, bool spaces, RuneServerOptions options, CancellationToken token)
     {
         if (syntax.Diagnostics.Any(item => item.Severity == RuneDiagnosticSeverity.Error)) return [];
-        var envelope = RuneFormatter.Format(syntax, tabSize, spaces).FirstOrDefault()?.NewText ?? syntax.Source.Text;
-        var formattedSyntax = RuneSyntaxAnalyzer.Analyze(new(syntax.Source.Document, envelope));
+        var envelope = RuneStructureServices.Format(syntax.Source, tabSize, spaces).FirstOrDefault()?.NewText ?? syntax.Source.Text;
+        var formattedSyntax = RuneEditorSnapshot.Create(new(syntax.Source.Document, envelope));
         var bodies = formattedSyntax.Lexical.Tokens.Where(item => item.Kind == RuneTokenKind.EmbeddedSource).ToArray();
-        if (bodies.Length == 0) return RuneFormatter.Format(syntax, tabSize, spaces);
+        if (bodies.Length == 0) return RuneStructureServices.Format(syntax.Source, tabSize, spaces);
         return await Run<IReadOnlyList<RuneTextEdit>>(options, token, async deadline =>
         {
             var replacements = new List<(RuneToken Body, string Text)>();
@@ -191,13 +193,13 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
                 replacements.Add((body, rebuilt));
             }
             foreach (var (body, text) in replacements.OrderByDescending(item => item.Body.Offset)) envelope = envelope[..body.Offset] + text + envelope[(body.Offset + body.Length)..];
-            if (RuneSyntaxAnalyzer.Analyze(new(syntax.Source.Document, envelope)).Diagnostics.Any(item => item.Severity == RuneDiagnosticSeverity.Error))
+            if (RuneEditorSnapshot.Create(new(syntax.Source.Document, envelope)).Diagnostics.Any(item => item.Severity == RuneDiagnosticSeverity.Error))
                 throw new InvalidOperationException("Slang formatting would invalidate the Rune envelope; no edits were produced.");
             return (IReadOnlyList<RuneTextEdit>)(envelope == syntax.Source.Text ? [] : new RuneTextEdit[] { new(new(new(0, 0), syntax.Source.Position(syntax.Source.Text.Length)), envelope) });
         });
     }
 
-    internal async Task<IReadOnlyList<RuneDiagnostic>> Analyze(RuneSyntaxResult syntax, RuneServerOptions options, CancellationToken token)
+    internal async Task<IReadOnlyList<RuneDiagnostic>> Analyze(RuneEditorSnapshot syntax, RuneServerOptions options, CancellationToken token)
     {
         return await Run(options, token, async deadline =>
         {
@@ -277,7 +279,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
-    private async Task<SlangProjection> Open(RuneSyntaxResult syntax, RuneToken body, RuneServerOptions options, CancellationToken token, bool formatting = false)
+    private async Task<SlangProjection> Open(RuneEditorSnapshot syntax, RuneToken body, RuneServerOptions options, CancellationToken token, bool formatting = false)
     {
         Directory.CreateDirectory(_directory);
         var key = syntax.Source.Document + "#" + syntax.Lexical.Tokens.Where(item => item.Kind == RuneTokenKind.EmbeddedSource).ToList().IndexOf(body) + (formatting ? "#format" : "");
@@ -378,7 +380,7 @@ internal sealed partial class SlangLanguageService : IAsyncDisposable
         if ((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Any(directory => names.Any(name => File.Exists(Path.Combine(directory, name))))) return;
         throw new FileNotFoundException("clang-format was not found. Configure rune.clangFormatPath.", executable);
     }
-    internal static RuneToken? BodyAt(RuneSyntaxResult syntax, RunePosition position)
+    internal static RuneToken? BodyAt(RuneEditorSnapshot syntax, RunePosition position)
     {
         var offset = syntax.Source.Offset(position);
         return syntax.Lexical.Tokens.FirstOrDefault(item => item.Kind == RuneTokenKind.EmbeddedSource && offset >= item.Offset && (offset < item.Offset + item.Length || offset == item.Offset + item.Length && offset == syntax.Source.Text.Length));

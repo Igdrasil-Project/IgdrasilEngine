@@ -41,6 +41,9 @@ public sealed class ShaderCompilationRequest
 
     /// <summary>Lowers Rune Properties using Forge's shared graphics/compute parameter layout.</summary>
     public bool UseForgeParameters { get; init; }
+
+    /// <summary>Already resolved Rune definition; avoids serializing and parsing an isolated pass.</summary>
+    public Rune.Syntax.RuneShaderDefinition? RuneDefinition { get; init; }
     /// <summary>Exact Rune pass selection for multi-pass editor compilation; null preserves legacy selection.</summary>
     public string? PassName { get; init; }
 
@@ -89,5 +92,5 @@ public sealed class ShaderCompilationRequest
     /// <param name="stage">The replacement stage.</param>
     /// <returns>The cloned request.</returns>
     public ShaderCompilationRequest WithStage(ShaderStageDefinition stage) =>
-        new(Target, stage, DebugName) { IncludeDirectories = IncludeDirectories, UseForgeParameters = UseForgeParameters, PassName = PassName, RuneModules = RuneModules };
+        new(Target, stage, DebugName) { IncludeDirectories = IncludeDirectories, UseForgeParameters = UseForgeParameters, PassName = PassName, RuneModules = RuneModules, RuneDefinition = RuneDefinition };
 }

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json;
 using IgdrasilEngine.RuneTooling.Core;
+using IgdrasilEngine.RuneTooling.Core.Lexer;
+using IgdrasilEngine.RuneTooling.Core.Syntax;
 using IgdrasilEngine.RuneTooling.LanguageServer;
-using IgdrasilEngine.RuneTooling.Syntax;
+using SynLex.LexicalAnalysis;
 
 namespace IgdrasilProjectTests.Tests.Unit;
 
@@ -60,14 +62,14 @@ public class RuneEmbeddedSlangTests
     {
         _process = null!;
         var remote = Environment.GetEnvironmentVariable("RUNE_TEST_SERVER_COMMAND");
-        var compiler = Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGC") ?? Environment.GetEnvironmentVariable("IGDRASIL_TEST_SLANGC");
+        var compiler = Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGC") ?? LspTestEnvironment.Compiler();
         var slangd = Environment.GetEnvironmentVariable("RUNE_TEST_REMOTE_SLANGD") ?? Environment.GetEnvironmentVariable("RUNE_TEST_SLANGD") ?? (compiler is null ? "" : Path.Combine(Path.GetDirectoryName(compiler)!, "slangd" + (OperatingSystem.IsWindows() ? ".exe" : "")));
         if (remote is null && !File.Exists(slangd)) Assert.Ignore("Set RUNE_TEST_SLANGD or IGDRASIL_TEST_SLANGC to exercise the real Slang language service.");
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "Rune", "Rune.LanguageServer"))) root = root.Parent;
         Assert.That(root, Is.Not.Null);
         _root = root!.FullName;
-        var command = remote is null ? new[] { "dotnet", Path.Combine(root!.FullName, "Rune", "Rune.LanguageServer", "bin", "Release", "net8.0", "Rune.LanguageServer.dll") } : JsonSerializer.Deserialize<string[]>(remote)!;
+        var command = remote is null ? new[] { "dotnet", Path.Combine(root!.FullName, "Rune", "Rune.LanguageServer", "bin", LspTestEnvironment.Configuration, "net8.0", "Rune.LanguageServer.dll") } : JsonSerializer.Deserialize<string[]>(remote)!;
         var start = new ProcessStartInfo(command[0]) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in command.Skip(1)) start.ArgumentList.Add(argument);
         _process = Process.Start(start)!;
@@ -164,7 +166,7 @@ public class RuneEmbeddedSlangTests
         var formatted = Apply(Text, edits);
         Assert.That(formatted.Replace("\r\n", "\n"), Does.Contain("float helper(float value)\n"));
         Assert.That(formatted, Does.Contain("float4(local + helper(1), 0, 0, 1)"));
-        Assert.That(RuneSyntaxAnalyzer.Analyze(new(Uri, formatted)).Diagnostics, Is.Empty);
+        Assert.That(RuneParser.Parse(new RuneSourceText(Uri, formatted)).Diagnostics, Is.Empty);
         await Notify("textDocument/didChange", new { textDocument = new { uri = Uri, version = 2 }, contentChanges = new[] { new { text = formatted } } });
         var repeated = await Request("textDocument/formatting", new { textDocument = new { uri = Uri }, options = new { tabSize = 4, insertSpaces = true } });
         Assert.That(repeated.GetArrayLength(), Is.Zero);
@@ -182,12 +184,22 @@ public class RuneEmbeddedSlangTests
         await Notify("textDocument/didChange", new { textDocument = new { uri = Uri, version = 2 }, contentChanges = new[] { new { text = source } } });
         var edits = await Request("textDocument/formatting", new { textDocument = new { uri = Uri }, options = new { tabSize = 4, insertSpaces = true } });
         var formatted = Apply(source, edits);
-        var before = RuneSyntaxAnalyzer.Analyze(new(Uri, source));
-        var after = RuneSyntaxAnalyzer.Analyze(new(Uri, formatted));
+        var before = RuneLexer.Tokenize(new RuneSourceText(Uri, source));
+        var after = RuneLexer.Tokenize(new RuneSourceText(Uri, formatted));
         Assert.That(after.Diagnostics, Is.Empty);
         Assert.That(Tokens(after), Is.EqualTo(Tokens(before)), "Formatting must preserve shader expressions, literals and declaration order.");
-        static IEnumerable<string> Tokens(RuneSyntaxResult syntax) => syntax.Lexical.Tokens.Where(item => item.Kind == RuneTokenKind.EmbeddedSource)
-            .SelectMany(body => RuneLexer.Scan(new("untitled:body", body.Text)).Tokens).Where(item => item.Kind != RuneTokenKind.Comment).Select(item => item.Text);
+        static IEnumerable<string> Tokens(LexerResult syntax)
+        {
+            // Compare each body separately; preserve literals and compound operators.
+            foreach (var body in syntax.Tokens!.Where(item => (RuneLexer.Kind)item.Type == RuneLexer.Kind.EmbeddedSource))
+            {
+                yield return "<body>";
+                var text = body.Content[3..body.Content.LastIndexOf("\"\"\"", StringComparison.Ordinal)];
+                var pattern = """//[^\r\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_][A-Za-z_0-9]*|(?:0[xX][0-9a-fA-F]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[uUlLfFhH]*|<<=|>>=|\+\+|--|->|::|&&|\|\||==|!=|<=|>=|<<|>>|[+*/%&|^\-]=|[^\s]""";
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, pattern))
+                    if (!match.Value.StartsWith("//") && !match.Value.StartsWith("/*")) yield return match.Value;
+            }
+        }
     }
 
     [Test]
@@ -199,7 +211,7 @@ public class RuneEmbeddedSlangTests
             var message = (await _client.ReadAsync(_timeout.Token))!.Value;
             if (!message.TryGetProperty("method", out var method) || method.GetString() != "textDocument/publishDiagnostics") continue;
             var diagnostics = message.GetProperty("params").GetProperty("diagnostics");
-            if (!diagnostics.EnumerateArray().Any(item => item.GetProperty("code").GetString() == "SLANG3001")) continue;
+            if (diagnostics.EnumerateArray().All(item => item.GetProperty("code").GetString() != "SLANG3001")) continue;
             var hints = diagnostics.EnumerateArray().Where(item => item.GetProperty("code").GetString() == "SLANG3001").ToArray();
             Assert.That(hints.Any(item => item.GetProperty("message").GetString()!.Contains("'unused'", StringComparison.Ordinal)), Is.True);
             Assert.That(hints.Any(item => item.GetProperty("message").GetString()!.Contains("'local'", StringComparison.Ordinal)), Is.False);
@@ -310,15 +322,25 @@ public class RuneEmbeddedSlangTests
         var data=tokens.GetProperty("data").EnumerateArray().Select(item=>item.GetInt32()).ToArray();
         Assert.That(data.Length,Is.GreaterThan(0));
         var line=0; var column=0; var source=new RuneSourceText(Uri,Text);
-        var syntax=RuneSyntaxAnalyzer.Analyze(source);
+        var syntax= RuneLexer.Tokenize(source);
         var names=new List<string>();
+        var runeNames=new List<string>();
+        Assert.That(data.Length % 5, Is.Zero);
         for(var index=0;index<data.Length;index+=5)
         {
             line+=data[index]; column=data[index]==0?column+data[index+1]:data[index+1];
             var start=source.Offset(new(line,column));
-            Assert.That(syntax.Lexical.Tokens.Any(item=>item.Kind==RuneTokenKind.EmbeddedSource && start>=item.Offset && start+data[index+2]<=item.Offset+item.Length),Is.True);
-            names.Add(Text.Substring(start,data[index+2]));
+            Assert.That(line, Is.InRange(0, source.LineCount-1));
+            Assert.That(column, Is.GreaterThanOrEqualTo(0));
+            Assert.That(data[index+2], Is.GreaterThan(0));
+            Assert.That(column+data[index+2], Is.LessThanOrEqualTo(source.Line(line).Length));
+            var owner=syntax.Tokens!.FirstOrDefault(item=>start>=item.Offset && start+data[index+2]<=item.EndOffset);
+            Assert.That(owner.Length, Is.GreaterThan(0), "Token must belong to authored source");
+            var name=Text.Substring(start,data[index+2]);
+            if ((RuneLexer.Kind)owner.Type==RuneLexer.Kind.EmbeddedSource) names.Add(name);
+            else runeNames.Add(name);
         }
+        Assert.That(runeNames, Is.Not.Empty);
         Assert.That(names,Does.Contain("helper"));
         Assert.That(names,Does.Contain("local"));
         Assert.That(names,Does.Not.Contain("_RunePropertyData"));

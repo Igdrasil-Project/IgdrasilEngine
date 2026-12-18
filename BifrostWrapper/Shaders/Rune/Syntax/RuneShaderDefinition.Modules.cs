@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using IgdrasilEngine.Engine.Attributes;
 using IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 using IgdrasilEngine.RuneTooling.Core;
+using IgdrasilEngine.RuneTooling.Core.Lexer;
 
 namespace IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 
