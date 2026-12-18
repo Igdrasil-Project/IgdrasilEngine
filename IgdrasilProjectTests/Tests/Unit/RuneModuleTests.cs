@@ -90,6 +90,43 @@ public class RuneModuleTests
         });
     }
 
+    [TestCase("Demo::First", " At 8", "conflicting IDs")]
+    [TestCase("Demo::Second", " At 7", "reserved by both")]
+    [TestCase("Demo::First", " At 7", null)]
+    [TestCase("Demo::Second", "", null)]
+    public void ContractIdsAreSharedAndExplicitReservationsAreConsistent(string secondType, string at, string? error)
+    {
+        var source = $$""""
+            Shader "Test/SharedIds"
+            {
+                Requires "First" As "Demo::ITest"
+                Dispatch "First" Takes "uint" Returns "uint" Calls "Run"
+                Requires "Second" As "Demo::ITest"
+                Dispatch "Second" Takes "uint" Returns "uint" Calls "Run"
+                Implements "Second" With "{{secondType}}"{{at}}
+                Implements "First" With "Demo::First" At 7
+                Pass "Test"
+                {
+                    Draw Fullscreen
+                    Fragment = """
+                        float4 main() : SV_Target { return 0; }
+                    """
+                }
+            }
+            """";
+        if (error is not null)
+        {
+            Assert.That(Assert.Catch<FormatException>((Action)(() => RuneShaderDefinition.Parse(source)))!.Message,
+                Does.Contain(error));
+            return;
+        }
+
+        var definition = RuneShaderDefinition.Parse(source);
+        Assert.That(definition.LinkedImplementations.Single(link => link.Contract == "First").Id, Is.EqualTo(7u));
+        Assert.That(definition.LinkedImplementations.Single(link => link.Contract == "Second").Id,
+            Is.EqualTo(secondType == "Demo::First" ? 7u : 0u));
+    }
+
     private static void WithDirectory(Action<string> action)
     {
         var root = Path.Combine(Path.GetTempPath(), "rune-modules-" + Guid.NewGuid().ToString("N"));

@@ -80,6 +80,9 @@ public class ForgeRuneInstancesIntegrationTests
                     Dispatch "Evaluate" Takes "uint" Returns "float" Calls "Evaluate"
                     Implements "Evaluate" With "Test::B::Value" At 0
                     Implements "Evaluate" With "Test::A::Value"
+                    Requires "EvaluateShared" As "Test::A::IEvaluate"
+                    Dispatch "EvaluateShared" Takes "uint" Returns "float" Calls "Evaluate"
+                    Implements "EvaluateShared" With "Test::A::Value"
                     Properties
                     {
                         UInt A = 0
@@ -100,10 +103,12 @@ public class ForgeRuneInstancesIntegrationTests
                             float4 main() : SV_Target {
                                 float x, y, z, invalid;
                                 RuneContracts::Evaluate(1, A, x);
-                                RuneContracts::Evaluate(1, B, y);
+                                RuneContracts::EvaluateShared(1, B, y);
                                 RuneContracts::Evaluate(0, C, z);
                                 RuneContracts::Evaluate(0, A, invalid);
-                                return float4(x, y, z, 1 - invalid);
+                                float unsupported;
+                                bool found = RuneContracts::EvaluateShared(0, C, unsupported);
+                                return float4(x, y, z, found ? 0 : 1 - invalid - unsupported);
                             }
                         """
                     }
@@ -124,6 +129,7 @@ public class ForgeRuneInstancesIntegrationTests
             using var b = pipeline.CreateInstance("Test::A::Value");
             using var c = pipeline.CreateInstance("Test::B::Value");
             Assert.That(pipeline.GetImplementationId("Test::A::Value"), Is.EqualTo(1u));
+            Assert.That(pipeline.GetImplementationId("Test::A::Value", "EvaluateShared"), Is.EqualTo(1u));
             Assert.That(a.Get<float>("Density"), Is.EqualTo(0.25f));
             Assert.That(c.Get<uint>("Index"), Is.EqualTo(6u));
             Assert.Throws<ArgumentException>((Action)(() => a.Set("Density", 2)));
@@ -143,6 +149,11 @@ public class ForgeRuneInstancesIntegrationTests
             a.Dispose();
             Assert.Throws<ObjectDisposedException>((Action)(() => a.Get<float>("Density")));
             Check([0,64,128,255]);
+            using var replacement = pipeline.CreateInstance("Test::A::Value", "EvaluateShared");
+            replacement.Set("Transform", matrix);
+            replacement.SetFloat("Density", .5f);
+            pipeline.Parameters.SetUInt("A", replacement.InstanceIndex);
+            Check([128,64,128,255]);
 
             void Check(byte[] expected)
             {

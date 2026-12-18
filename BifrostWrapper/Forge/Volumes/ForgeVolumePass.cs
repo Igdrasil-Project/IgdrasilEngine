@@ -23,6 +23,7 @@ public sealed class ForgeVolumePass : IDisposable
     private ForgeRenderTarget? _descriptors;
     private ForgeTexture? _opaqueDepth;
     private ForgeVolumeDepthEncoding _depthEncoding;
+    private ForgeParameters? _instanceOwner;
     private bool _disposed;
 
     /// <summary>Creates the reusable Forge volume pass and compiles its internal Rune shaders.</summary>
@@ -77,17 +78,25 @@ public sealed class ForgeVolumePass : IDisposable
             throw new ArgumentOutOfRangeException(nameof(maximumDistance));
         var started = Stopwatch.GetTimestamp();
         var snapshot = new List<ForgeVolumeDescriptor>(volumes.Count);
+        ForgeParameters? owner = null;
         foreach (var volume in volumes)
         {
             if (volume is null) throw new ArgumentException("A volume is null.", nameof(volumes));
             if (!volume.Enabled) continue;
             var bounds = volume.Bounds;
             var extents = new FVector3(bounds.Radius, bounds.Radius, bounds.Radius);
+            if (volume.OwnerParameters is { } volumeOwner)
+            {
+                if (owner != null && !ReferenceEquals(owner, volumeOwner))
+                    throw new ArgumentException("Volume instances must belong to the same Rune pipeline.", nameof(volumes));
+                owner = volumeOwner;
+            }
             var medium = volume.Medium;
             snapshot.Add(new ForgeVolumeDescriptor(volume.Id, volume.Transform, extents, ForgeVolumeShape.Ellipsoid,
                 medium.ImplementationId, medium.InstanceIndex) { Sphere = bounds });
         }
         RecordCore(frame, opaqueScene, view, snapshot, depthEncoding, maximumDistance ?? float.MaxValue, started);
+        _instanceOwner = owner;
     }
 
     /// <summary>Queues the legacy box and ellipsoid pass after the opaque scene pass.</summary>
@@ -179,6 +188,7 @@ public sealed class ForgeVolumePass : IDisposable
 
         _opaqueDepth = opaqueDepth.Retain();
         _depthEncoding = depthEncoding;
+        _instanceOwner = null;
         frame.SetView(view);
     }
 
@@ -188,6 +198,8 @@ public sealed class ForgeVolumePass : IDisposable
     {
         CheckRecorded();
         ArgumentNullException.ThrowIfNull(parameters);
+        if (_instanceOwner != null && !ReferenceEquals(parameters, _instanceOwner))
+            throw new ArgumentException("Bind volume instances to their owning Rune pipeline parameters.", nameof(parameters));
         parameters.SetUInt(ForgeVolumeShaderDeclarations.DepthEncodingProperty, (uint)_depthEncoding);
         for (var layer = 0; layer < _layers.Length; layer++)
         {

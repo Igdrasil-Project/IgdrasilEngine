@@ -5,7 +5,7 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 public sealed partial class ForgeRenderPipeline
 {
     private readonly Dictionary<string, ForgeRuneInstanceLayout> _instanceLayouts;
-    private readonly IReadOnlyList<RuneLinkedImplementation> _linkedImplementations;
+    private readonly ILookup<string, RuneLinkedImplementation> _linkedImplementations;
     private readonly HashSet<ForgeRuneInstance> _instances = [];
     private readonly Dictionary<int, Stack<int>> _freeInstanceOffsets = [];
     private int _instanceWordCount = ForgeRuneInstanceLayout.HeaderWords;
@@ -34,14 +34,12 @@ public sealed partial class ForgeRenderPipeline
     private RuneLinkedImplementation ResolveImplementation(string implementation, string? contract)
     {
         Check();
-        var matches = _linkedImplementations.Where(link =>
-            link.Name == implementation && (contract is null || contract == link.Contract)).ToArray();
-        return matches.Length switch
-        {
-            1 => matches[0],
-            0 => throw new KeyNotFoundException($"Rune implementation '{implementation}' is not linked{(contract is null ? "" : $" for contract '{contract}'")}."),
-            _ => throw new ArgumentException($"Rune implementation '{implementation}' is linked to multiple contracts. Specify the contract.", nameof(contract))
-        };
+        var links = _linkedImplementations[implementation];
+        var selected = links.FirstOrDefault(link => contract is null || contract == link.Contract)
+            ?? throw new KeyNotFoundException($"Rune implementation '{implementation}' is not linked{(contract is null ? "" : $" for contract '{contract}'")}.");
+        if (contract is null && links.Any(link => link.Id != selected.Id))
+            throw new InvalidOperationException($"Rune implementation '{implementation}' has inconsistent IDs. Recompile this shader.");
+        return selected;
     }
 
     private ForgeRuneInstance AllocateInstance(ForgeRuneInstanceLayout? layout, RuneLinkedImplementation? link)

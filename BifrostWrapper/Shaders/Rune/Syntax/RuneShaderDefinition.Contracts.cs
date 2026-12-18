@@ -68,7 +68,32 @@ public partial class RuneShaderDefinition
                 throw new FormatException($"Dispatcher for '{dispatch.Key}' is already declared by the parent.");
     }
 
-    private void LinkContracts(string? document)
+    private Dictionary<string, uint> AssignImplementationIds()
+    {
+        var ids = new Dictionary<string, uint>(StringComparer.Ordinal);
+        var reserved = new Dictionary<uint, string>();
+        foreach (var (key, type) in _implementations)
+        {
+            if (key.Id is not { } id) continue;
+            if (ids.TryGetValue(type, out var previous) && previous != id)
+                throw new FormatException($"Rune implementation '{type}' declares conflicting IDs {previous} and {id}.");
+            if (reserved.TryGetValue(id, out var owner) && owner != type)
+                throw new FormatException($"Rune ID {id} is reserved by both '{owner}' and '{type}'.");
+            ids[type] = id;
+            reserved[id] = type;
+        }
+
+        uint candidate = 0;
+        foreach (var type in _implementations.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (ids.ContainsKey(type)) continue;
+            while (reserved.ContainsKey(candidate)) candidate++;
+            ids.Add(type, candidate++);
+        }
+        return ids;
+    }
+
+    private void LinkContracts(string? document, IReadOnlyDictionary<string, uint>? linkedIds = null)
     {
         foreach (var alias in _implementations.Keys.Select(key => key.Alias).Concat(_dispatch.Keys))
             if (!_contracts.ContainsKey(alias)) throw new FormatException($"Unknown contract '{alias}'. Declare it with Requires.");
@@ -77,6 +102,7 @@ public partial class RuneShaderDefinition
                 throw new FormatException($"Implementation for '{alias}' may specify At only when the contract declares Dispatch.");
         if (_contracts.Count == 0 || IsAbstract) return;
 
+        var implementationIds = linkedIds ?? AssignImplementationIds();
         var code = new StringBuilder();
         var index = 0;
         foreach (var (alias, interfaceName) in _contracts.OrderBy(item => item.Key, StringComparer.Ordinal))
@@ -92,14 +118,11 @@ public partial class RuneShaderDefinition
                 code.AppendLine($"{{ T implementation; return implementation.{dispatch.Method}(input); }}");
                 code.AppendLine($"bool {alias}(uint implementationID, {dispatch.Input} input, out {dispatch.Output} result)");
                 code.AppendLine("{ switch (implementationID) {");
-                var reserved = implementations.Where(item => item.Key.Id.HasValue).Select(item => item.Key.Id!.Value).ToHashSet();
                 var names = new HashSet<string>(StringComparer.Ordinal);
-                uint candidate = 0;
-                foreach (var (key, type) in implementations.OrderBy(item => item.Value, StringComparer.Ordinal))
+                foreach (var type in implementations.Select(item => item.Value).Order(StringComparer.Ordinal))
                 {
                     if (!names.Add(type)) throw new FormatException($"Implementation '{type}' is linked twice for '{alias}'.");
-                    while (key.Id is null && reserved.Contains(candidate)) candidate++;
-                    var id = key.Id ?? candidate++;
+                    var id = implementationIds[type];
                     _linkedImplementations.Add(new RuneLinkedImplementation(alias, type, id));
                     code.AppendLine($"case {id}u: result = _rune_invoke_{index}<{type}>(input); return true;");
                 }
@@ -109,7 +132,7 @@ public partial class RuneShaderDefinition
             else
             {
                 if (implementations.Length != 1) throw new FormatException($"Static contract '{alias}' requires exactly one implementation.");
-                _linkedImplementations.Add(new RuneLinkedImplementation(alias, implementations[0].Value, 0));
+                _linkedImplementations.Add(new RuneLinkedImplementation(alias, implementations[0].Value, implementationIds[implementations[0].Value]));
                 code.AppendLine($"typealias {alias} = {implementations[0].Value};");
                 code.AppendLine($"void _rune_check_contract_{index}<T : {interfaceName}>() {{}}");
                 code.AppendLine($"void _rune_validate_contract_{index}() {{ _rune_check_contract_{index}<{alias}>(); }}");

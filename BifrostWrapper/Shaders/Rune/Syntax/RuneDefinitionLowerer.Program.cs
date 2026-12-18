@@ -77,7 +77,10 @@ public partial class RuneShaderDefinition
             var isDynamic = definition._dispatch.ContainsKey(choice.Alias);
             definition._implementations.Add((choice.Alias, isDynamic ? choice.Id : null, isDynamic ? null : choice.Type), choice.Type);
         }
-        definition.LinkContracts(program.Root.Path);
+        var implementationIds = program.Implementations
+            .GroupBy(choice => choice.Type, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.Ordinal);
+        definition.LinkContracts(program.Root.Path, implementationIds);
         foreach (var stage in program.Stages)
         {
             var modules = new List<RuneModuleSource>();

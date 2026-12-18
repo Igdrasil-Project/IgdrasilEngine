@@ -12,6 +12,7 @@ public sealed class ForgeVolume(uint id, FMatrix4x4 transform, BoundingSphere bo
     /// <summary>Conservative limit of the medium's local support.</summary>
     public BoundingSphere Bounds { get; set; } = bounds;
     private ForgeRuneInstance? _instance;
+    internal ForgeParameters? OwnerParameters => _instance?.OwnerParameters;
     private RuneMediumInstance _medium = medium;
 
     /// <summary>Creates a volume backed by an instance of the consuming pipeline.</summary>

@@ -78,6 +78,8 @@ public sealed class ForgeRuneInstance : IDisposable
         _pipeline.MarkInstanceDataDirty();
     }
 
+    internal ForgeParameters OwnerParameters => _pipeline.Parameters;
+
     internal RuneMediumInstance GetMedium() => new(
         (Implementation ?? throw new InvalidOperationException("The Rune instance is not linked to a contract.")).Id,
         InstanceIndex);

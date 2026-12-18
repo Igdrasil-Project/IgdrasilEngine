@@ -243,21 +243,38 @@ public sealed partial class RuneLinker
             else Error(part,"Unknown dispatch contract.");
         foreach (var choice in _choices)
             if (!_contracts.ContainsKey(choice.Alias) || choice.Id.HasValue && !_dispatch.ContainsKey(choice.Alias)) Error(choice.Part,"Unknown contract or At without Dispatch.");
+        var ids = new Dictionary<string, uint>(StringComparer.Ordinal);
+        var reserved = new Dictionary<uint, string>();
+        foreach (var choice in _choices)
+        {
+            if (choice.Id is not { } id) continue;
+            if (ids.TryGetValue(choice.Type, out var previous) && previous != id)
+                Error(choice.Part, $"Rune implementation '{choice.Type}' declares conflicting IDs {previous} and {id}.");
+            if (reserved.TryGetValue(id, out var owner) && owner != choice.Type)
+                Error(choice.Part, $"Rune ID {id} is reserved by both '{owner}' and '{choice.Type}'.");
+            ids.TryAdd(choice.Type, id);
+            reserved.TryAdd(id, choice.Type);
+        }
+
+        uint candidate = 0;
+        foreach (var type in _choices.Select(choice => choice.Type).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (ids.ContainsKey(type)) continue;
+            while (reserved.ContainsKey(candidate)) candidate++;
+            ids.Add(type, candidate++);
+        }
+
         var result = new List<RuneLinkedChoice>();
         foreach (var contract in _contracts.Values.OrderBy(c=>c.Alias,StringComparer.Ordinal))
         {
             var choices = _choices.Where(c=>c.Alias==contract.Alias).OrderBy(c=>c.Type,StringComparer.Ordinal).ToArray();
             if (choices.Length==0) { if (!root.IsAbstract) Error(contract.Requirement,"Missing implementation."); continue; }
             if (contract.Dispatch==null && choices.Length!=1) { Error(contract.Requirement,"Static contract requires one implementation."); continue; }
-            var reserved = choices.Where(c=>c.Id.HasValue).Select(c=>c.Id!.Value).ToHashSet();
             var names = new HashSet<string>(StringComparer.Ordinal);
-            uint candidate=0;
             foreach (var choice in choices)
             {
                 if (!names.Add(choice.Type)) { Error(choice.Part,"Duplicate implementation type."); continue; }
-                while (!choice.Id.HasValue && reserved.Contains(candidate)) candidate++;
-                var id=choice.Id ?? candidate++;
-                result.Add(new(choice.Alias,choice.Type,id,choice.Part));
+                result.Add(new(choice.Alias, choice.Type, ids[choice.Type], choice.Part));
             }
         }
         return result.ToArray();

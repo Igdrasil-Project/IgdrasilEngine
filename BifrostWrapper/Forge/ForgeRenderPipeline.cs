@@ -40,7 +40,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     {
         _context = context; context.CheckUsable();
         _instanceLayouts = definition.InstanceSchemas.ToDictionary(schema => schema.Module, schema => new ForgeRuneInstanceLayout(schema), StringComparer.Ordinal);
-        _linkedImplementations = definition.LinkedImplementations;
+        _linkedImplementations = definition.LinkedImplementations.ToLookup(link => link.Name, StringComparer.Ordinal);
         Plan = new ForgeRenderPipelinePlan(definition);
         Parameters = new ForgeParameters(new ForgeParameterLayout(definition.Properties),() => { Check(); if (_executing) throw new InvalidOperationException("Set shared parameters before Execute; use pass parameters inside callbacks."); },texture => { texture.CheckUsable(); if (!ReferenceEquals(texture.Context,_context)) throw new ArgumentException("Texture belongs to another context."); },context.CheckThread);
         // Compile all stages before creating any GPU resources.
