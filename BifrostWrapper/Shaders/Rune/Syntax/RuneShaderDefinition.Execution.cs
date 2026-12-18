@@ -23,6 +23,8 @@ public partial class RuneShaderDefinition
         ForgeRenderTargetColorFormat[] colors = [ForgeRenderTargetColorFormat.Rgba8];
         var depth = ForgeRenderTargetDepthFormat.Depth32FloatStencil8;
         uint samples = 1, width = 0, height = 0; float scale = 1;
+        float? scaleY = null;
+        string? relativeTo = null;
         var storage = false; var external = false; string[] colorNames = [];
         while (true)
         {
@@ -39,7 +41,13 @@ public partial class RuneShaderDefinition
                 case "Samples" when tokens.Length == 2: samples = uint.Parse(tokens[1],CultureInfo.InvariantCulture); break;
                 case "Storage" when tokens.Length == 2: storage = StateBool(tokens[1]); break;
                 case "External" when tokens.Length == 2: external = StateBool(tokens[1]); break;
-                case "Scale" when tokens.Length == 2: scale = float.Parse(tokens[1],CultureInfo.InvariantCulture); break;
+                case "Scale" when tokens.Length is 2 or 3:
+                    scale = float.Parse(tokens[1], CultureInfo.InvariantCulture);
+                    scaleY = tokens.Length == 3 ? float.Parse(tokens[2], CultureInfo.InvariantCulture) : null;
+                    break;
+                case "RelativeTo" when tokens.Length >= 2:
+                    relativeTo = UnwrapQuotedString(line["RelativeTo".Length..].Trim().TrimStart('=').Trim());
+                    break;
                 case "Size" when tokens.Length == 2 && tokens[1] == "Viewport": width = height = 0; break;
                 case "Size" when tokens.Length == 3:
                     width = uint.Parse(tokens[1],CultureInfo.InvariantCulture); height = uint.Parse(tokens[2],CultureInfo.InvariantCulture);
@@ -48,7 +56,7 @@ public partial class RuneShaderDefinition
                 default: throw new FormatException($"Invalid RenderTarget declaration `{line}`.");
             }
         }
-        var target = new ShaderRenderTargetDefinition(name,colors,depth,samples,width,height,scale,storage) { External = external, ColorNames = colorNames };
+        var target = new ShaderRenderTargetDefinition(name,colors,depth,samples,width,height,scale,storage) { External = external, ColorNames = colorNames, ScaleY = scaleY, RelativeTo = relativeTo };
         target.GetOptions(1,1); return target;
     }
 
@@ -120,7 +128,10 @@ public partial class RuneShaderDefinition
         if (target.ColorNames.Length > 0) builder.AppendLine($"        ColorNames {string.Join(" ",target.ColorNames)}");
         if (target.External) builder.AppendLine("        External On");
         builder.AppendLine(target.Width == 0 ? "        Size Viewport" : $"        Size {target.Width} {target.Height}");
-        builder.AppendLine(FormattableString.Invariant($"        Scale {target.Scale:R}"));
+        builder.AppendLine(target.ScaleY is { } y
+            ? FormattableString.Invariant($"        Scale {target.Scale:R} {y:R}")
+            : FormattableString.Invariant($"        Scale {target.Scale:R}"));
+        if (target.RelativeTo is { } reference) builder.AppendLine($"        RelativeTo \"{reference}\"");
         builder.AppendLine($"        ColorFormats {(target.ColorFormats.Count == 0 ? "None" : string.Join(" ",target.ColorFormats))}");
         builder.AppendLine($"        DepthFormat {target.DepthFormat}\n        Samples {target.Samples}\n        Storage {(target.Storage ? "On" : "Off")}\n    }}");
     }

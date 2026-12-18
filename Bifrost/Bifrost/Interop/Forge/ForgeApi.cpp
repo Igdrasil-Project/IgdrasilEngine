@@ -511,6 +511,8 @@ extern "C"
         return Guard([&] { forge::RenderView view; view.view = Matrix(matrix); view.verticalFovRadians = fov;
             view.nearPlane = nearPlane; view.farPlane = farPlane; view.clearColor = Color(clear); Get<forge::Frame>(frame)->SetView(view); });
     }
+    int32_t bfForgeSetShaderTime(uint64_t frame, float seconds)
+    { return Guard([&] { Get<forge::Frame>(frame)->SetShaderTime(seconds); }); }
     int32_t bfForgeDraw(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix)
     { return Guard([&] { Get<forge::Frame>(frame)->Draw(*Get<forge::Mesh>(mesh),*Get<forge::Material>(material),Matrix(matrix)); }); }
     int32_t bfForgeDrawWithUv(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix, const float* uvTransform)

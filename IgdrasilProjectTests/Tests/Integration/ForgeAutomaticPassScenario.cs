@@ -121,6 +121,14 @@ internal static class ForgeAutomaticPassScenario
                 if (scene.Length != (size / 2) * (size / 2) * 4) throw new InvalidOperationException("Relative target scaling was not applied.");
             }
             if (callbacks != 3) throw new InvalidOperationException("Scene passes did not execute exactly once per frame.");
+            pipeline.SetTargetScale("Scene", .25f, .5f);
+            using (var frame = window.BeginFrame() ?? throw new InvalidOperationException("No scale change frame."))
+            {
+                pipeline.Execute(frame, 48, 48, DrawScene);
+                frame.Present();
+                if (pipeline.ReadColorRgba8("Scene", 1).Length != 12 * 24 * 4)
+                    throw new InvalidOperationException("Runtime scale change did not resize the scene target.");
+            }
             using (var frame = window.BeginFrame() ?? throw new InvalidOperationException("No resize failure frame."))
             {
                 try { pipeline.Execute(frame,uint.MaxValue,uint.MaxValue,DrawScene); }

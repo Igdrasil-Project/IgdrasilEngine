@@ -12,6 +12,8 @@ public sealed record ForgeView
     public float VerticalFieldOfView { get; init; } = 50 * MathF.PI / 180;
     public float NearPlane { get; init; } = 0.1f;
     public float FarPlane { get; init; } = 100;
+    /// <summary>Overrides RuneTime for this view in seconds. RuneDeltaTime and RuneFrameIndex still describe the rendering frame.</summary>
+    public float? ShaderTime { get; init; }
     public FVector4 ClearColor { get; init; } = new(0.015f, 0.02f, 0.035f, 1);
 
     /// <summary>Builds the native Forge perspective projection: column vectors, negative camera Z, flipped Y and depth in [0,1].</summary>

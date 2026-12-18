@@ -38,6 +38,7 @@ public class ForgeFrameTimeIntegrationTests
             };
             using var graphics = context.CreateRenderTarget(options);
             using var compute = context.CreateRenderTarget(options with { Storage = true });
+            using var restored = context.CreateRenderTarget(options);
 
             var first = Render();
             Assert.That(first, Is.EqualTo(new uint[] { 0, 0, 0, 1 }));
@@ -45,6 +46,12 @@ public class ForgeFrameTimeIntegrationTests
                 canceled.Cancel();
 
             var next = Render();
+            var overridden = Render(1234.5f);
+            var held = Render(1234.5f);
+            var accelerated = Render(1249.5f);
+            Assert.That(BitConverter.UInt32BitsToSingle(overridden[0]), Is.EqualTo(1234.5f));
+            Assert.That(held[0], Is.EqualTo(overridden[0]));
+            Assert.That(BitConverter.UInt32BitsToSingle(accelerated[0]), Is.EqualTo(1249.5f));
             var time = BitConverter.UInt32BitsToSingle(next[0]);
             var delta = BitConverter.UInt32BitsToSingle(next[1]);
             using var assertions = Assert.EnterMultipleScope();
@@ -53,14 +60,22 @@ public class ForgeFrameTimeIntegrationTests
             Assert.That(next[2], Is.EqualTo(2u), "Acquired frames count even when canceled.");
             Assert.That(next[3], Is.EqualTo(1u), "Vertex and fragment read the same values.");
 
-            uint[] Render()
+            uint[] Render(float? shaderTime = null)
             {
                 using var frame = window.BeginFrame() ?? throw new InvalidOperationException("No frame.");
+                if (shaderTime.HasValue) frame.SetView(new ForgeView { ShaderTime = shaderTime });
                 frame.BeginPass(graphics);
                 frame.Draw(mesh, material);
                 frame.EndPass();
                 frame.Dispatch(program, compute, 1);
+                frame.SetView(new ForgeView());
+                frame.BeginPass(restored);
+                frame.Draw(mesh, material);
+                frame.EndPass();
                 frame.Present();
+                var defaultClock = restored.ReadColorUint32()[..4];
+                if (shaderTime.HasValue)
+                    Assert.That(BitConverter.UInt32BitsToSingle(defaultClock[0]), Is.LessThan(shaderTime.Value));
                 var pixel = graphics.ReadColorUint32()[..4];
                 Assert.That(compute.ReadColorUint32()[..4], Is.EqualTo(pixel));
                 return pixel;

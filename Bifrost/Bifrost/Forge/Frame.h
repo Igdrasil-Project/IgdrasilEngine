@@ -38,6 +38,7 @@ namespace bifrost::forge
         explicit operator bool() const noexcept;
         std::array<uint32_t,2> Size() const;
         void SetView(const RenderView& view);
+        void SetShaderTime(float seconds);
         void SetLighting(std::vector<LightData> lights, const std::array<float,4>& ambient);
         void SetDrawIdentity(uint32_t objectId, uint32_t materialId);
         void BeginPass(const RenderTarget* target = nullptr, const RenderPassOptions& options = {});

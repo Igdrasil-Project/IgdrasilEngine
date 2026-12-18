@@ -143,7 +143,10 @@ public sealed class ForgeFrame : ForgeObject
     {
         CheckUsable(); ArgumentNullException.ThrowIfNull(view);
         var matrix = ForgeMatrixPacking.ToNative(view.View); var color = view.ClearColor;
+        if (view.ShaderTime is { } time && (!float.IsFinite(time) || time < 0))
+            throw new ArgumentOutOfRangeException(nameof(view), "Shader time must be finite and nonnegative.");
         ForgeNative.Check(ForgeNative.SetView(Handle, in matrix, view.VerticalFieldOfView, view.NearPlane, view.FarPlane, in color));
+        if (view.ShaderTime is { } seconds) ForgeNative.Check(ForgeNative.SetShaderTime(Handle, seconds));
         _clearColor = color;
     }
 

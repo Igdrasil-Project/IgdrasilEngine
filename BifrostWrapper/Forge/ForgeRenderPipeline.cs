@@ -15,6 +15,22 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     private ForgeMesh? _fullscreen;
     private ForgeTexture? _white;
     private uint _width, _height;
+    private readonly Dictionary<string, (float X, float Y)> _targetScales = new(StringComparer.Ordinal);
+    private bool _resolutionChanged;
+
+    /// <summary>Changes the scale of an internal relative target for the next execution without rebuilding shaders.</summary>
+    public void SetTargetScale(string name, float scaleX, float scaleY)
+    {
+        Check();
+        if (_executing) throw new InvalidOperationException("Set target scales before execution.");
+        var target = Plan.RenderTargets.SingleOrDefault(target => target.Name == name);
+        if (target is null || target.External || target.Width != 0)
+            throw new ArgumentException("Only internal, relative targets can be scaled.", nameof(name));
+        target.GetOptions(1, 1, scaleX, scaleY);
+        if (_targetScales.TryGetValue(name, out var old) && old == (scaleX, scaleY)) return;
+        _targetScales[name] = (scaleX, scaleY);
+        _resolutionChanged = true;
+    }
     private long _appliedVersion;
     /// <summary>Shared defaults; changes apply to all passes at the next Execute.</summary>
     public ForgeParameters Parameters { get; }
@@ -150,7 +166,8 @@ public sealed partial class ForgeRenderPipeline : IDisposable
                 (expected.Storage && !actual.Storage) || !CompatibleColors(declaration,expected,actual))
                 throw new ArgumentException($"External target '{declaration.Name}' has incompatible dimensions or attachments.");
         }
-        if (_width == width && _height == height && imports.All(target => _targets.TryGetValue(target.Name,out var previous) && ReferenceEquals(previous,bindings![target.Name]))) return;
+        if (!_resolutionChanged && _width == width && _height == height && imports.All(target => _targets.TryGetValue(target.Name,out var previous) && ReferenceEquals(previous,bindings![target.Name]))) return;
+        var options = Plan.ResolveTargetOptions(width, height, _targetScales);
         var replacements = new Dictionary<string,ForgeRenderTarget>(StringComparer.Ordinal);
         var owned = new HashSet<ForgeRenderTarget>();
         var colors = new Dictionary<(string,uint),ForgeTexture>();
@@ -159,7 +176,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         {
             foreach (var target in Plan.RenderTargets)
             {
-                var resource = target.External ? bindings![target.Name] : _context.CreateRenderTarget(target.GetOptions(width,height));
+                var resource = target.External ? bindings![target.Name] : _context.CreateRenderTarget(options[target.Name]);
                 replacements.Add(target.Name,resource); if (!target.External) owned.Add(resource);
             }
             foreach (var pass in Plan.Passes)
@@ -178,7 +195,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
             foreach (var texture in colors.Values) texture.Dispose(); foreach (var texture in depths.Values) texture.Dispose();
             foreach (var target in owned) target.Dispose(); throw;
         }
-        ReleaseTargets(); _ownedTargets = owned; _targets = replacements; _colors = colors; _depths = depths; _width = width; _height = height;
+        ReleaseTargets(); _ownedTargets = owned; _targets = replacements; _colors = colors; _depths = depths; _width = width; _height = height; _resolutionChanged = false;
     }
 
     private bool CompatibleColors(ShaderRenderTargetDefinition declaration, ForgeRenderTargetOptions expected, ForgeRenderTargetOptions actual)

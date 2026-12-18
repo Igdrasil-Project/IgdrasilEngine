@@ -169,6 +169,8 @@ internal static unsafe class ForgeNative
     internal static extern int SetBaseColor(ForgeSafeHandle material, in FVector4 color);
     [DllImport(Library, EntryPoint = "bfForgeSetView", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int SetView(ForgeSafeHandle frame, in FMatrix4x4 view, float fov, float nearPlane, float farPlane, in FVector4 clear);
+    [DllImport(Library, EntryPoint = "bfForgeSetShaderTime", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetShaderTime(ForgeSafeHandle frame, float seconds);
     [DllImport(Library, EntryPoint = "bfForgeDraw", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int Draw(ForgeSafeHandle frame, ForgeSafeHandle mesh, ForgeSafeHandle material, in FMatrix4x4 model);
     [DllImport(Library, EntryPoint = "bfForgeDrawWithUv", CallingConvention = Convention, ExactSpelling = true)]

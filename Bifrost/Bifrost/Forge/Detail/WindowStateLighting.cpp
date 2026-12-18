@@ -88,7 +88,7 @@ namespace bifrost::forge::detail
             }
             if (!resource.set) resource.set=&resource.pool->Allocate(*owner->sceneBindings);
             SceneUniforms data{}; data.inverseView=InverseView(pass.view.view); data.ambient=lighting.ambient; data.lightCount=uint32_t(lighting.lights.size());
-            data.time = frameTime;
+            data.time = pass.view.shaderTime.value_or(frameTime);
             data.deltaTime = frameDeltaTime;
             data.frameIndex = shaderFrameIndex;
             const auto& inverse=data.inverseView.values;

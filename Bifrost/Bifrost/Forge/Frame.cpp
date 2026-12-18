@@ -41,6 +41,14 @@ namespace bifrost::forge
         _view = view;
         if (_passActive) _passes.back().view = view;
     }
+    void Frame::SetShaderTime(float seconds)
+    {
+        CheckActive();
+        if (!std::isfinite(seconds) || seconds < 0)
+            throw std::invalid_argument("Shader time must be finite and nonnegative.");
+        _view.shaderTime = seconds;
+        if (_passActive) _passes.back().view.shaderTime = seconds;
+    }
     void Frame::BeginPass(const RenderTarget* target, const RenderPassOptions& options)
     {
         CheckActive();

@@ -11,6 +11,37 @@ public sealed class ForgeRenderPipelinePlan
     /// <summary>Passes sorted by dependencies, then Order and declaration order.</summary>
     public IReadOnlyList<ShaderPassDefinition> Passes { get; }
 
+    internal Dictionary<string, ForgeRenderTargetOptions> ResolveTargetOptions(uint width, uint height,
+        IReadOnlyDictionary<string, (float X, float Y)>? scales)
+    {
+        var declarations = RenderTargets.ToDictionary(target => target.Name, StringComparer.Ordinal);
+        var resolved = new Dictionary<string, ForgeRenderTargetOptions>(StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in RenderTargets) Resolve(target.Name);
+        return resolved;
+
+        ForgeRenderTargetOptions Resolve(string name)
+        {
+            if (resolved.TryGetValue(name, out var options)) return options;
+            if (!declarations.TryGetValue(name, out var declaration))
+                throw new ArgumentException($"Unknown relative render target '{name}'.");
+            if (!visiting.Add(name)) throw new ArgumentException($"Cyclic render target size dependency at '{name}'.");
+            var referenceWidth = width;
+            var referenceHeight = height;
+            if (declaration.RelativeTo is { } reference)
+            {
+                var parent = Resolve(reference);
+                referenceWidth = parent.Width;
+                referenceHeight = parent.Height;
+            }
+            options = scales != null && scales.TryGetValue(name, out var scale)
+                ? declaration.GetOptions(referenceWidth, referenceHeight, scale.X, scale.Y)
+                : declaration.GetOptions(referenceWidth, referenceHeight);
+            visiting.Remove(name);
+            return resolved[name] = options;
+        }
+    }
+
     /// <summary>Validates references, layouts, feedback and read/load-before-store without creating GPU resources.</summary>
     /// <param name="definition">Editable or precompiled shader definition.</param>
     /// <exception cref="ArgumentException">The schedule cannot be executed as declared.</exception>
@@ -24,6 +55,7 @@ public sealed class ForgeRenderPipelinePlan
             if (!targets.TryAdd(target.Name,target)) throw new ArgumentException($"Duplicate render target '{target.Name}'.");
         }
         RenderTargets = Array.AsReadOnly(targets.Values.ToArray());
+        ResolveTargetOptions(1, 1, null);
         Passes = Array.AsReadOnly(ForgePassOrdering.Local(definition.Passes));
         if (Passes.Count == 0 || Passes.Count > 1024) throw new ArgumentException("Automatic pipelines require 1..1024 passes.");
         var names = new HashSet<string>(StringComparer.Ordinal);

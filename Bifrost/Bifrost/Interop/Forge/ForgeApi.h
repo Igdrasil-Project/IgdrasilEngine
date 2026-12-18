@@ -99,6 +99,7 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialTextureParameter(uint64_t o
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetBaseColor(uint64_t material, const float* rgba);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetView(uint64_t frame, const float* matrix, float fov, float nearPlane, float farPlane, const float* clearColor);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetShaderTime(uint64_t frame, float seconds);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDraw(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix);
 // uvTransform is scale.x, scale.y, offset.x, offset.y and is applied by shaders that declare it.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawWithUv(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix, const float* uvTransform);
