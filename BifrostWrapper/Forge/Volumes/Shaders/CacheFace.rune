@@ -1,0 +1,103 @@
+Shader "Forge/Volume/CacheFace"
+{
+    Properties
+    {
+        UInt Face = 0
+        UInt Resolution = 1
+        UInt CheckerboardSize = 1
+        UInt Phase = 0
+        UInt CacheGeneration = 0
+        Float CacheSampleTime = 0
+        Bool TemporalHistory = false
+        Float TemporalWindow = .25
+        Vector3 CaptureOrigin = (0, 0, 0)
+        Texture2D HistoryPacked = ""
+        Vector4 HistorySize = (1, 1, 0, 0)
+        Vector4 Region = (0, 0, 1, 1)
+        Texture2D SourceRadiance = ""
+        Texture2D SourceTransmittance = ""
+        UIntTexture2D Interval0 = ""
+        UIntTexture2D Interval1 = ""
+        UIntTexture2D Interval2 = ""
+        UIntTexture2D Interval3 = ""
+        UIntTexture2D Overflow = ""
+    }
+    Pass "Store"
+    {
+        DepthTest Off
+        DepthWrite Off
+        ColorAttachments 6
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position
+            {
+                float2 tile = float2(Face % 3, Face / 3);
+                float2 pixel = Region.xy + (position.xy * 0.5 + 0.5) * Region.zw;
+                float2 atlas = (tile + pixel / Resolution) / float2(3, 2);
+                return float4(atlas * 2 - 1, 0, 1);
+            }
+        """
+        Fragment = """
+            struct Output
+            {
+                float4 Radiance : SV_Target0;
+                float4 Transmittance : SV_Target1;
+                float4 Bounds : SV_Target2;
+                float4 OriginWeight : SV_Target3;
+                float4 StartRadiance : SV_Target4;
+                float4 StartTransmittance : SV_Target5;
+            };
+            Output main(float4 position : SV_Position)
+            {
+                int2 tile = int2(Face % 3, Face / 3);
+                uint2 local = uint2(int2(position.xy) - tile * Resolution - int2(Region.xy));
+                uint2 phase = uint2(Phase % CheckerboardSize, Phase / CheckerboardSize);
+                if (any(local % CheckerboardSize != phase)) discard;
+                int3 pixel = int3(local / CheckerboardSize, 0);
+                uint4 intervals[4] = { Interval0.Load(pixel), Interval1.Load(pixel),
+                    Interval2.Load(pixel), Interval3.Load(pixel) };
+                float entry = asfloat(0x7f800000u);
+                float exit = 0;
+                for (uint i = 0; i < 4; ++i)
+                {
+                    if (intervals[i].z == 0) continue;
+                    entry = min(entry, asfloat(intervals[i].x));
+                    exit = max(exit, asfloat(intervals[i].y));
+                }
+                Output result;
+                result.Radiance = float4(max(0, SourceRadiance.Load(pixel).rgb), 0);
+                result.Transmittance = float4(saturate(SourceTransmittance.Load(pixel).rgb), 0);
+                uint state = Overflow.Load(pixel).z == 0 ? 1u : 2u;
+                result.Bounds = float4(entry, exit, (CacheGeneration << 2) | state, CacheSampleTime);
+                result.OriginWeight = float4(CaptureOrigin, CheckerboardSize);
+                result.StartRadiance = result.Radiance;
+                result.StartTransmittance = result.Transmittance;
+                if (TemporalHistory)
+                {
+                    float4 previous = HistoryPacked.Load(pixel + int3(0, int(HistorySize.y), 0));
+                    float4 originWeight = HistoryPacked.Load(pixel + int3(int2(HistorySize.xy), 0));
+                    if ((uint(previous.z) & 3u) == 1)
+                    {
+                        if (state != 1)
+                            return Output(HistoryPacked.Load(pixel),
+                                HistoryPacked.Load(pixel + int3(int(HistorySize.x), 0, 0)), previous, originWeight,
+                                HistoryPacked.Load(pixel), HistoryPacked.Load(pixel + int3(int(HistorySize.x), 0, 0)));
+                        result.StartRadiance = HistoryPacked.Load(pixel);
+                        result.StartTransmittance = HistoryPacked.Load(pixel + int3(int(HistorySize.x), 0, 0));
+                        float elapsed = max(0, CacheSampleTime - previous.w);
+                        float distance = previous.y > 0 ? max(1e-3, (max(0, previous.x) + previous.y) * .5) : 1;
+                        // A planet-scale displacement can already move history by many texels.
+                        // Once it leaves a texel footprint, the new checkerboard sample must
+                        // behave like a cold sample instead of carrying the old sphere with it.
+                        float displacementTexels = length(CaptureOrigin - originWeight.xyz) * Resolution / (2 * distance);
+                        float motion = saturate(displacementTexels);
+
+                        // A refreshed texel replaces its previous-cycle target. Repeated
+                        // averaging would carry old camera positions through multiple cycles.
+                        result.Radiance.a = min(TemporalWindow, elapsed) * (1 - motion);
+                    }
+                }
+                return result;
+            }
+        """
+    }
+}

@@ -16,6 +16,7 @@ public sealed class ForgeFrame : ForgeObject
     { IsGpuProfilingEnabled = gpuProfilingEnabled; }
     /// <summary>Whether this acquired frame records GPU timestamps.</summary>
     public bool IsGpuProfilingEnabled { get; }
+    internal bool WasPresented { get; private set; }
     /// <summary>Maximum scene-light count; devices with a smaller storage-buffer limit reject oversized captures.</summary>
     public const int MaximumSceneLights = 65536;
     /// <summary>Copies one scene lighting snapshot for subsequent passes. Existing queued passes retain their previous capture.</summary>
@@ -197,7 +198,10 @@ public sealed class ForgeFrame : ForgeObject
     /// <summary>Records, submits and presents the frame, then disposes its managed handle.</summary>
     public void Present()
     {
-        CheckUsable(); ForgeNative.Check(ForgeNative.Present(Handle)); Dispose();
+        CheckUsable();
+        ForgeNative.Check(ForgeNative.Present(Handle));
+        WasPresented = true;
+        Dispose();
     }
 
     /// <summary>Discards the queued draws, returns the acquired image and disposes the frame.</summary>

@@ -38,9 +38,9 @@ public sealed class ForgeVolumePass : IDisposable
         var allocated = new List<IDisposable>();
         try
         {
-            _geometry = CreateMaterial(context, compiler, "Geometry", "Intervals");
+            _geometry = CreateEmbeddedMaterial(context, compiler, "Geometry", "Intervals");
             allocated.Add(_geometry);
-            _table = CreateMaterial(context, compiler, "Descriptors", "Table");
+            _table = CreateEmbeddedMaterial(context, compiler, "Descriptors", "Table");
             allocated.Add(_table);
             using var white = context.GetDefaultTexture("white");
             _geometry.SetTexture(white);
@@ -60,7 +60,44 @@ public sealed class ForgeVolumePass : IDisposable
     /// <param name="compiler">Forge material compiler.</param>
     /// <returns>Caller-owned material. Call <see cref="Bind(ForgeMaterial)"/> and supply scene color before drawing a fullscreen mesh.</returns>
     public static ForgeMaterial CreateDebugMaterial(ForgeContext context, ForgeMaterialCompiler compiler)
-        => CreateMaterial(context, compiler, "Debug", "Inspect");
+        => CreateEmbeddedMaterial(context, compiler, "Debug", "Inspect");
+
+    /// <summary>Creates a spatial reconstruction pass for an integrated optical buffer.</summary>
+    /// <param name="context">Owning context on the rendering thread.</param>
+    /// <param name="compiler">Forge material compiler.</param>
+    /// <returns>Caller-owned reconstruction pass.</returns>
+    public static ForgeVolumeReconstruction CreateReconstruction(ForgeContext context, ForgeMaterialCompiler compiler)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(compiler);
+        return new(context, compiler);
+    }
+
+    /// <summary>Creates a persistent fixed-origin directional cache using this pass for face intervals.</summary>
+    /// <param name="compiler">Forge material compiler.</param>
+    /// <param name="resolution">Square resolution of each cubemap face, independent of the window.</param>
+    /// <param name="tileSize">Nominal tile size in texels, from 2 to 32. Default is 16.</param>
+    /// <param name="checkerboardSize">Sparse sampling block size, 1, 2 or 4.</param>
+    /// <returns>Caller-owned cache. Keep this volume pass alive for cache captures.</returns>
+    public ForgeDirectionalVolumeCache CreateDirectionalCache(ForgeMaterialCompiler compiler, uint resolution = 128, uint tileSize = 16,
+        uint checkerboardSize = 1) =>
+        CreateDirectionalCache(compiler, TimeProvider.System, resolution, tileSize, checkerboardSize);
+
+    /// <summary>Creates a directional cache that measures elapsed time using the supplied clock.</summary>
+    public ForgeDirectionalVolumeCache CreateDirectionalCache(ForgeMaterialCompiler compiler, TimeProvider clock,
+        uint resolution = 128, uint tileSize = 16, uint checkerboardSize = 1)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(compiler);
+        ArgumentNullException.ThrowIfNull(clock);
+        return new(this, _context, compiler, resolution, tileSize, checkerboardSize, clock);
+    }
+
+    internal ForgeTexture GetIntervalTexture(int layer)
+    {
+        CheckRecorded();
+        return _layers[layer].GetColorTexture();
+    }
 
     /// <summary>Records conservative intervals for enabled local-sphere volumes after the opaque pass.</summary>
     /// <param name="frame">Acquired frame with no active graphics pass.</param>
@@ -384,7 +421,7 @@ public sealed class ForgeVolumePass : IDisposable
         material.SetUInt("VolumeIndex", record.Index);
     }
 
-    private static ForgeMaterial CreateMaterial(ForgeContext context, ForgeMaterialCompiler compiler, string name, string pass)
+    internal static ForgeMaterial CreateEmbeddedMaterial(ForgeContext context, ForgeMaterialCompiler compiler, string name, string pass)
     {
         var resource = $"Igdrasil.Forge.Volumes.{name}.rune";
         using var stream = typeof(ForgeVolumePass).Assembly.GetManifestResourceStream(resource)
