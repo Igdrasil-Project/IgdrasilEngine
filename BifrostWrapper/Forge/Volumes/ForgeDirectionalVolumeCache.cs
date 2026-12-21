@@ -3,7 +3,7 @@ using IgdrasilEngine.Engine.Mathematics.Vectors;
 
 namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
-/// <summary>Persistent optical cache for the six directions of a cubemap, with optional rolling temporal history.</summary>
+/// <summary>Persistent optical cache for an equal-area spherical map, with optional rolling temporal history.</summary>
 public sealed class ForgeDirectionalVolumeCache : IDisposable
 {
     private static readonly FVector3[] Forward =
@@ -15,28 +15,18 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
 
     private readonly ForgeVolumePass _volumes;
     private readonly ForgeContext _context;
-    private readonly uint _tilesPerSide;
-    private readonly byte[] _phases;
-    private readonly bool[] _queued;
-    private readonly byte[] _missing;
-    private readonly int[] _selectionRanks;
+    private uint _tilesX, _tilesY;
+    private uint[] _phases = [];
+    private bool[] _queued = [];
+    private uint[] _missing = [];
+    private int[] _selectionRanks = [];
     private int _recordedRegions;
-    private byte? _framePhase;
+    private uint? _framePhase;
     private uint _recordStride;
-    private uint _previewStride;
-    private float _previewTime;
-    private uint _previousPreviewStride;
-    private float _previousPreviewTime;
-    private bool _capturePreview;
-    private bool _recordPreview;
-    private int _previewReservedTiles;
-    private bool _retryPreview;
-    private FMatrix4x4 _previousView = FMatrix4x4.Identity;
-    private readonly List<CaptureRegion> _previewRegions = [];
     private readonly List<PendingPhase> _pending = [];
     private readonly List<UpdateCandidate> _candidates = [];
-    private readonly float[] _phaseTimes;
-    private readonly uint[] _phaseOrigins;
+    private float[] _phaseTimes = [];
+    private uint[] _phaseOrigins = [];
     private uint _originRevision;
     private readonly TimeProvider _clock;
     private readonly long _created;
@@ -67,9 +57,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
 
     /// <summary>Preserves compatible optical history across rolling origins and revisions, replacing each checkerboard sample when its phase is revisited.</summary>
     public bool TemporalHistoryEnabled { get; set; }
-
-    /// <summary>Distributes the existing ray budget over a coarser visible lattice during motion, retaining fine history for later refinement.</summary>
-    public bool MotionPreviewEnabled { get; set; }
 
     /// <summary>Maximum display transition duration in real seconds, capped by the sample revisit interval and shortened by ray-origin motion. Updated samples replace the previous cycle without multi-cycle averaging.</summary>
     public float TemporalWindowSeconds { get; set; } = .25f;
@@ -112,14 +99,16 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
     /// <summary>Tile phases scheduled by the latest Record call to refresh old samples.</summary>
     public int LastStaleTileUpdates { get; private set; }
 
-    /// <summary>Width and height of each face, in directional samples.</summary>
+    /// <summary>Height of the 2:1 equal-area map, in directional samples.</summary>
     public uint Resolution { get; }
+    public uint Width => 2 * Resolution;
+    public uint Height => Resolution;
 
     /// <summary>Number of directional samples recorded by the latest update. Cache hits report zero.</summary>
     public ulong LastIntegratedRayCount { get; private set; }
 
     /// <summary>Nominal width and height of a tile. Partial edge tiles are supported.</summary>
-    public uint TileSize { get; }
+    public uint TileSize { get; private set; }
 
     /// <summary>Number of tiles selected by the latest conservative frustum test, including the filter border.</summary>
     public int LastVisibleTileCount { get; private set; }
@@ -128,44 +117,77 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
     public int LastUpdatedTileCount { get; private set; }
 
     /// <summary>Edge length of the per-frame checkerboard lattice. One integrates all missing samples.</summary>
-    public uint CheckerboardSize { get; }
+    public uint CheckerboardSize { get; private set; }
+
+    /// <summary>Changes scheduling without reallocating or clearing the optical atlas.
+    /// Call between completed frames. All phases become eligible for refresh.</summary>
+    public void ConfigureSampling(uint tileSize, uint checkerboardSize)
+    {
+        _context.CheckThread();
+        if (TileSize == tileSize && CheckerboardSize == checkerboardSize) return;
+        if (_capture is { } previous)
+        {
+            if (!previous.IsDisposed) throw new InvalidOperationException("Finish the current frame before changing sampling.");
+            // Old scheduler state is discarded below; preserve atlas initialization semantics.
+            if (!previous.WasPresented && _clearedInCapture) _initialized = false;
+        }
+        ResetLayout(tileSize, checkerboardSize);
+        _capture = null;
+        _pending.Clear();
+        _work.Clear();
+        _candidates.Clear();
+        _framePhase = null;
+        _recordedRegions = 0;
+        _clearedInCapture = false;
+        _composite.SetUInt("CheckerboardSize", checkerboardSize);
+    }
+
+    private void ResetLayout(uint tileSize, uint checkerboardSize)
+    {
+        if (tileSize < 2 || tileSize > Resolution || (tileSize & (tileSize - 1)) != 0)
+            throw new ArgumentOutOfRangeException(nameof(tileSize));
+        if (checkerboardSize == 0 || checkerboardSize > tileSize || (checkerboardSize & (checkerboardSize - 1)) != 0)
+            throw new ArgumentOutOfRangeException(nameof(checkerboardSize));
+        uint tilesX = Width / tileSize, tilesY = Height / tileSize;
+        int count = checked((int)(tilesX * tilesY));
+        int phaseCount = checked((int)((ulong)count * checkerboardSize * checkerboardSize));
+        var phases = new uint[count];
+        var queued = new bool[count];
+        var missing = new uint[count];
+        var ranks = new int[count];
+        var times = new float[phaseCount];
+        var origins = new uint[phaseCount];
+        TileSize = tileSize;
+        CheckerboardSize = checkerboardSize;
+        _tilesX = tilesX; _tilesY = tilesY;
+        _phases = phases; _queued = queued; _missing = missing;
+        _selectionRanks = ranks; _phaseTimes = times; _phaseOrigins = origins;
+    }
 
     private uint PhaseCount => CheckerboardSize * CheckerboardSize;
     private float ElapsedSeconds => (float)_clock.GetElapsedTime(_created).TotalSeconds;
     private const uint LastPackedGeneration = (1u << 22) - 1;
 
-    private readonly record struct PendingPhase(int Tile, uint Phase, byte PreviousFilled, float PreviousTime, uint PreviousOriginRevision);
-    private readonly record struct UpdateCandidate(int Tile, byte Phase, byte Priority, float Age);
+    private readonly record struct PendingPhase(int Tile, uint Phase, uint PreviousFilled, float PreviousTime, uint PreviousOriginRevision);
+    private readonly record struct UpdateCandidate(int Tile, uint Phase, byte Priority, float Age);
 
     private readonly record struct CaptureRegion(uint Face, uint X, uint Y, uint Width, uint Height, uint Phase, int Rank);
 
     internal ForgeDirectionalVolumeCache(ForgeVolumePass volumes, ForgeContext context,
         ForgeMaterialCompiler compiler, uint resolution, uint tileSize, uint checkerboardSize, TimeProvider clock)
     {
-        if (resolution is < 2 or > 2048) throw new ArgumentOutOfRangeException(nameof(resolution));
-        if (tileSize is < 2 or > 32) throw new ArgumentOutOfRangeException(nameof(tileSize));
-        if (checkerboardSize is not (1 or 2 or 4)) throw new ArgumentOutOfRangeException(nameof(checkerboardSize));
-        if (tileSize % checkerboardSize != 0)
-            throw new ArgumentException("Tile size must be divisible by the checkerboard size.", nameof(tileSize));
+        if (resolution is < 2 or > 8192 || (resolution & (resolution - 1)) != 0) throw new ArgumentOutOfRangeException(nameof(resolution));
         _clock = clock;
         _created = _clock.GetTimestamp();
-        CheckerboardSize = checkerboardSize;
         Resolution = resolution;
-        TileSize = tileSize;
-        _tilesPerSide = (resolution + tileSize - 1) / tileSize;
-        _phases = new byte[6 * _tilesPerSide * _tilesPerSide];
-        _queued = new bool[_phases.Length];
-        _phaseTimes = new float[checked((int)(_phases.Length * PhaseCount))];
-        _phaseOrigins = new uint[_phaseTimes.Length];
-        _missing = new byte[_phases.Length];
-        _selectionRanks = new int[_phases.Length];
+        ResetLayout(tileSize, checkerboardSize);
         _volumes = volumes;
         _context = context;
         _captureBindings = new(StringComparer.Ordinal);
         var allocated = new List<IDisposable>();
         try
         {
-            _atlas = context.CreateRenderTarget(new(resolution * 3, resolution * 2)
+            _atlas = context.CreateRenderTarget(new(Width, Height)
             {
                 ColorFormats = [ForgeRenderTargetColorFormat.Rgba16Float, ForgeRenderTargetColorFormat.Rgba16Float,
                     ForgeRenderTargetColorFormat.Rgba32Float, ForgeRenderTargetColorFormat.Rgba32Float,
@@ -265,19 +287,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         float now = ElapsedSeconds;
         _recordStride = CheckerboardSize;
         BuildWork(captureSettings.View, projection, now);
-        var viewChanged = captureSettings.View != _previousView;
-        _previousView = captureSettings.View;
-        _recordPreview = MotionPreviewEnabled && TemporalHistoryEnabled &&
-            (_originMoved || newGeneration || _retryPreview || viewChanged && _candidates.Any(candidate => candidate.Priority <= 2)) &&
-            TryBuildMotionPreview(captureSettings.View, projection);
-        if (_recordPreview)
-        {
-            _capturePreview = true;
-            _previousPreviewStride = _previewStride;
-            _previousPreviewTime = _previewTime;
-            _previewStride = _recordStride;
-            _previewTime = now;
-        }
         LastIntegratedRayCount = 0;
         LastCaptureRegionCount = 0;
         LastMissingTileUpdates = LastStaleTileUpdates = 0;
@@ -285,7 +294,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         if (_work.Count == 0) return false;
 
         _capture = frame;
-        if (SynchronizeCheckerboard) _framePhase = (byte)_work[0].Phase;
+        if (SynchronizeCheckerboard) _framePhase = _work[0].Phase;
         try
         {
             frame.SetView(captureSettings);
@@ -311,7 +320,9 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                 if (width > 0 && height > 0)
                 {
                     if (TemporalHistoryEnabled) CopyHistory(frame, region, width, height, now);
+                    var mapping = new ForgeVolumeRayMapping(origin, Resolution, region.X + phaseX, region.Y + phaseY, _recordStride);
                     var view = CaptureView(captureSettings, origin, region, phaseX, phaseY, width, height);
+                    ForgeVolumeRayMapping.Bind(_coreDepth.Parameters, mapping);
                     var scene = GetCaptureTarget(width, height);
                     frame.SetView(view);
                     frame.BeginPass(scene);
@@ -324,7 +335,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                         frame.Draw(_quad, _coreDepth);
                     }
                     frame.EndPass();
-                    _volumes.RecordVolumes(frame, scene, view, volumes, CaptureDepthEncoding);
+                    _volumes.RecordVolumes(frame, scene, view, volumes, CaptureDepthEncoding, rayMapping: mapping);
                     _volumes.Bind(integrator.Parameters);
                     integrator.ExecuteWithTargets(frame, width, height, _captureBindings, view: view);
                     StoreRegion(frame, integrator, region);
@@ -333,16 +344,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                     _recordedRegions++;
                 }
 
-                if (_recordPreview)
-                {
-                    var side = (TileSize + CheckerboardSize - 1) / CheckerboardSize;
-                    var raysPerUnit = (ulong)side * side;
-                    var units = checked((int)((LastIntegratedRayCount + raysPerUnit - 1) / raysPerUnit));
-                    _previewReservedTiles = units;
-                    LastUpdatedTileCount = units;
-                    LastStaleTileUpdates = units;
-                    continue;
-                }
                 for (uint y = region.Y; y < region.Y + region.Height; y += TileSize)
                     for (uint x = region.X; x < region.X + region.Width; x += TileSize)
                     {
@@ -354,7 +355,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                         _phaseTimes[timeIndex] = now;
                         _phaseOrigins[timeIndex] = _originRevision;
                         _queued[index] = true;
-                        if (Resolution - x <= phaseX || Resolution - y <= phaseY) continue;
+                        if (Width - x <= phaseX || Resolution - y <= phaseY) continue;
                         LastUpdatedTileCount++;
                         if (missing) LastMissingTileUpdates++;
                         else LastStaleTileUpdates++;
@@ -394,17 +395,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
             }
             _queued[entry.Tile] = false;
         }
-        if (_capturePreview)
-        {
-            _retryPreview = !submitted;
-            if (!submitted)
-            {
-                _previewStride = _previousPreviewStride;
-                _previewTime = _previousPreviewTime;
-            }
-        }
-        _capturePreview = _recordPreview = false;
-        _previewReservedTiles = 0;
         if (!submitted && _clearedInCapture) _initialized = false;
         _pending.Clear();
         _clearedInCapture = false;
@@ -413,7 +403,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         _capture = null;
     }
 
-    private int TileIndex(uint face, uint x, uint y) => (int)((face * _tilesPerSide + y) * _tilesPerSide + x);
+    private int TileIndex(uint face, uint x, uint y) => (int)((face * _tilesY + y) * _tilesX + x);
 
     private int PhaseIndex(int tile, uint phase) => checked((int)(tile * PhaseCount + phase));
 
@@ -435,21 +425,22 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
     {
         _work.Clear();
         _candidates.Clear();
+        Array.Clear(_missing);
         uint visibleFaces = 0;
         LastVisibleTileCount = 0;
-        for (uint face = 0; face < 6; face++)
+        for (uint face = 0; face < 1; face++)
         {
             var forward = ClipDirection(Forward[face], view, projection);
             var right = ClipDirection(Right[face], view, projection);
             var down = ClipDirection(-Up[face], view, projection);
-            if (!Visible(forward, right, down, 0, 0, Resolution, Resolution)) continue;
+            if (!Visible(forward, right, down, 0, 0, Width, Height)) continue;
             visibleFaces |= 1u << (int)face;
-            for (uint y = 0; y < _tilesPerSide; y++)
-                for (uint x = 0; x < _tilesPerSide; x++)
+            for (uint y = 0; y < _tilesY; y++)
+                for (uint x = 0; x < _tilesX; x++)
                 {
                     uint left = x * TileSize, top = y * TileSize;
                     var visible = Visible(forward, right, down, left, top,
-                        Math.Min(left + TileSize, Resolution), Math.Min(top + TileSize, Resolution));
+                        Math.Min(left + TileSize, Width), Math.Min(top + TileSize, Resolution));
                     if (!visible) continue;
                     LastVisibleTileCount++;
                     var index = TileIndex(face, x, y);
@@ -457,7 +448,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                 }
         }
 
-        int availableTiles = Math.Max(0, MaxTilesPerFrame - _pending.Count - _previewReservedTiles);
+        int availableTiles = Math.Max(0, MaxTilesPerFrame - _pending.Count);
         if (SynchronizeCheckerboard || availableTiles < _candidates.Count || MaxCaptureRegionsPerFrame != int.MaxValue)
             _candidates.Sort(static (a, b) =>
             {
@@ -469,7 +460,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
 
         if (SynchronizeCheckerboard && _candidates.Count > 0)
         {
-            byte phase = _framePhase ?? _candidates[0].Phase;
+            uint phase = _framePhase ?? _candidates[0].Phase;
             if (_framePhase is null && _candidates[0].Priority <= 1)
             {
                 foreach (var candidate in _candidates)
@@ -503,22 +494,22 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         for (int i = 0; i < prioritizedCount; i++)
         {
             var candidate = _candidates[i];
-            _missing[candidate.Tile] = (byte)(candidate.Phase + 1);
+            _missing[candidate.Tile] = candidate.Phase + 1;
             _selectionRanks[candidate.Tile] = i;
         }
 
-        for (uint face = 0; face < 6; face++)
+        for (uint face = 0; face < 1; face++)
         {
             if ((visibleFaces & (1u << (int)face)) == 0) continue;
             // Batch neighbors with the same phase after selecting the tiles for this frame.
-            for (uint y = 0; y < _tilesPerSide; y++)
-                for (uint x = 0; x < _tilesPerSide; x++)
+            for (uint y = 0; y < _tilesY; y++)
+                for (uint x = 0; x < _tilesX; x++)
                 {
                     var phase = _missing[TileIndex(face, x, y)];
                     if (phase == 0) continue;
                     uint endX = x + 1, endY = y + 1;
-                    while (endX < _tilesPerSide && _missing[TileIndex(face, endX, y)] == phase) endX++;
-                    while (endY < _tilesPerSide && HasRun(face, x, endX, endY, phase)) endY++;
+                    while (endX < _tilesX && _missing[TileIndex(face, endX, y)] == phase) endX++;
+                    while (endY < _tilesY && HasRun(face, x, endX, endY, phase)) endY++;
                     int rank = int.MaxValue;
                     for (uint row = y; row < endY; row++)
                         for (uint column = x; column < endX; column++)
@@ -528,7 +519,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
                             _missing[tile] = 0;
                         }
                     uint left = x * TileSize, top = y * TileSize;
-                    _work.Add(new(face, left, top, Math.Min(endX * TileSize, Resolution) - left,
+                    _work.Add(new(face, left, top, Math.Min(endX * TileSize, Width) - left,
                         Math.Min(endY * TileSize, Resolution) - top, (uint)phase - 1, rank));
                 }
         }
@@ -541,47 +532,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         }
     }
 
-    private bool TryBuildMotionPreview(FMatrix4x4 view, FMatrix4x4 projection)
-    {
-        if (MaxTilesPerFrame <= 0 || _capture is not null) return false;
-        var samplesPerTile = (TileSize + CheckerboardSize - 1) / CheckerboardSize;
-        var rayBudget = (ulong)MaxTilesPerFrame * samplesPerTile * samplesPerTile;
-        for (var stride = Math.Max(CheckerboardSize, _previewStride); ; stride *= 2)
-        {
-            _previewRegions.Clear();
-            ulong rays = 0;
-            for (uint face = 0; face < 6; face++)
-            {
-                var forward = ClipDirection(Forward[face], view, projection);
-                var right = ClipDirection(Right[face], view, projection);
-                var down = ClipDirection(-Up[face], view, projection);
-                uint left = Resolution, top = Resolution, rightEdge = 0, bottom = 0;
-                for (uint y = 0; y < _tilesPerSide; y++)
-                    for (uint x = 0; x < _tilesPerSide; x++)
-                    {
-                        uint l = x * TileSize, t = y * TileSize;
-                        uint r = Math.Min(l + TileSize, Resolution), b = Math.Min(t + TileSize, Resolution);
-                        if (!Visible(forward, right, down, l, t, r, b, stride * 2)) continue;
-                        left = Math.Min(left, l); top = Math.Min(top, t);
-                        rightEdge = Math.Max(rightEdge, r); bottom = Math.Max(bottom, b);
-                    }
-                if (rightEdge <= left || bottom <= top) continue;
-                left = left / stride * stride; top = top / stride * stride;
-                rightEdge = Math.Min(Resolution, (rightEdge + stride - 1) / stride * stride);
-                bottom = Math.Min(Resolution, (bottom + stride - 1) / stride * stride);
-                rays += (ulong)((rightEdge - left + stride - 1) / stride) * ((bottom - top + stride - 1) / stride);
-                _previewRegions.Add(new(face, left, top, rightEdge - left, bottom - top, 0, 0));
-            }
-            if (_previewRegions.Count > MaxCaptureRegionsPerFrame) return false;
-            if (rays <= rayBudget)
-            {
-                _work.Clear(); _work.AddRange(_previewRegions);
-                _recordStride = stride;
-                return _work.Count > 0;
-            }
-            if (stride >= Resolution) return false;
-        }
-    }
     private void QueueCandidate(int tile, uint x, uint y, float now)
     {
         if (_phases[tile] < PhaseCount)
@@ -593,11 +543,11 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         float refresh = Math.Min(SoftExpirationSeconds, HardExpirationSeconds);
         if (!float.IsFinite(refresh) && !TemporalHistoryEnabled) return;
         float age = 0;
-        byte oldest = 0;
+        uint oldest = 0;
         bool motion = false;
-        for (byte phase = 0; phase < PhaseCount; phase++)
+        for (uint phase = 0; phase < PhaseCount; phase++)
         {
-            if (Resolution - x <= phase % CheckerboardSize || Resolution - y <= phase / CheckerboardSize) continue;
+            if (Width - x <= phase % CheckerboardSize || Resolution - y <= phase / CheckerboardSize) continue;
             int index = PhaseIndex(tile, phase);
             float candidateAge = now - _phaseTimes[index];
             bool moved = TemporalHistoryEnabled && _phaseOrigins[index] != _originRevision;
@@ -611,7 +561,7 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
             _candidates.Add(new(tile, oldest, motion || age >= HardExpirationSeconds ? (byte)2 : (byte)3, age));
     }
 
-    private bool HasRun(uint face, uint start, uint end, uint y, byte phase)
+    private bool HasRun(uint face, uint start, uint end, uint y, uint phase)
     {
         for (uint x = start; x < end; x++)
             if (_missing[TileIndex(face, x, y)] != phase) return false;
@@ -628,47 +578,30 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
     private bool Visible(FVector3 forward, FVector3 right, FVector3 down,
         uint left, uint top, uint rightEdge, uint bottom, float extraSupport = 0)
     {
-        // Extend across the face boundaries: bilinear taps remap to neighboring faces,
-        // with displacement in both face coordinates around an edge or cube corner.
         float support = 3 + 2 * (CheckerboardSize - 1) + extraSupport;
-        float scale = 2f / Resolution;
-        float loX = (left - support) * scale - 1, hiX = (rightEdge + support) * scale - 1;
-        float loY = (top - support) * scale - 1, hiY = (bottom + support) * scale - 1;
-        var center = forward + right * ((loX + hiX) * .5f) + down * ((loY + hiY) * .5f);
-        var u = right * ((hiX - loX) * .5f);
-        var v = down * ((hiY - loY) * .5f);
-        const float tolerance = 1e-5f;
-        return center.Z + MathF.Abs(u.Z) + MathF.Abs(v.Z) >= -tolerance &&
-            Overlaps(center.X, u.X, v.X) && Overlaps(-center.X, -u.X, -v.X) &&
-            Overlaps(center.Y, u.Y, v.Y) && Overlaps(-center.Y, -u.Y, -v.Y);
-
-        bool Overlaps(float c, float a, float b) =>
-            c + center.Z + MathF.Abs(a + u.Z) + MathF.Abs(b + v.Z) >= -tolerance;
-    }
+        float u0 = (left - support) / Width, u1 = (rightEdge + support) / Width;
+        float v0 = Math.Clamp((top - support) / Resolution, 0, 1), v1 = Math.Clamp((bottom + support) / Resolution, 0, 1);
+        float phi = ((u0 + u1) * .5f - .5f) * 2 * MathF.PI;
+        float theta0 = MathF.Acos(1 - 2*v0), theta1 = MathF.Acos(1 - 2*v1);
+        float theta = (theta0 + theta1) * .5f;
+        float radius = (theta1-theta0)*.5f + (u1-u0)*MathF.PI;
+        if (radius >= MathF.PI/2) return true;
+        var center = forward * (MathF.Sin(theta)*MathF.Cos(phi)) + right * (MathF.Sin(theta)*MathF.Sin(phi)) - down * MathF.Cos(theta);
+        // Bound each clip-plane linear functional using its norm in the world basis.
+        float margin = MathF.Sin(radius);
+        bool Overlap(float c, float a, float b, float d) => c >= -margin * MathF.Sqrt(a*a+b*b+d*d) - 1e-5f;
+        return Overlap(center.Z, forward.Z,right.Z,down.Z) &&
+            Overlap(center.Z+center.X,forward.Z+forward.X,right.Z+right.X,down.Z+down.X) &&
+            Overlap(center.Z-center.X,forward.Z-forward.X,right.Z-right.X,down.Z-down.X) &&
+            Overlap(center.Z+center.Y,forward.Z+forward.Y,right.Z+right.Y,down.Z+down.Y) &&
+            Overlap(center.Z-center.Y,forward.Z-forward.Y,right.Z-right.Y,down.Z-down.Y);
+}
 
     private ForgeView CaptureView(ForgeView settings, FVector3 origin, CaptureRegion region,
         uint phaseX, uint phaseY, uint width, uint height)
     {
-        // Move the principal point to the region center without changing the face's Z axis.
-        // The inverse of this affine crop maps scratch pixel centers back to the original face rays.
-        // Each scratch pixel maps to one active lattice sample at its original texel center.
-        float spanX = width * _recordStride, spanY = height * _recordStride;
-        float left = region.X + phaseX + .5f - .5f * _recordStride;
-        float top = region.Y + phaseY + .5f - .5f * _recordStride;
-        float scale = Resolution / spanY;
-        float centerX = (2 * left + spanX) / Resolution - 1;
-        float centerY = (2 * top + spanY) / Resolution - 1;
-        var back = -Forward[region.Face];
-        var right = (Right[region.Face] + back * centerX) * scale;
-        var up = (Up[region.Face] - back * centerY) * scale;
-        return settings with
-        {
-            View = new FMatrix4x4(right.X, right.Y, right.Z, -FVector3.Dot(right, origin),
-                up.X, up.Y, up.Z, -FVector3.Dot(up, origin),
-                back.X, back.Y, back.Z, -FVector3.Dot(back, origin), 0, 0, 0, 1),
-            VerticalFieldOfView = MathF.PI / 2
-        };
-    }
+        return settings with { View = new FMatrix4x4(1,0,0,-origin.X, 0,1,0,-origin.Y, 0,0,1,-origin.Z, 0,0,0,1) };
+}
 
     private ForgeRenderTarget GetCaptureTarget(uint width, uint height)
     {
@@ -773,8 +706,6 @@ public sealed class ForgeDirectionalVolumeCache : IDisposable
         using var startTransmittance = _atlas.GetColorTexture("StartTransmittance");
         _composite.SetTexture("CacheStartRadiance", startRadiance);
         _composite.SetTexture("CacheStartTransmittance", startTransmittance);
-        _composite.SetUInt("PreviewStride", _previewStride);
-        _composite.SetFloat("PreviewTime", _previewTime);
         _composite.SetBool("TemporalHistory", TemporalHistoryEnabled);
         _composite.SetTexture(color);
         _composite.SetDepthTexture(depth);

@@ -23,6 +23,7 @@ namespace bifrost::vulkan
         void BindPipelineInternal(Pipeline& pipeline) override;
         void BindDescriptorSetsInternal(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet, const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets) override;
         void PushConstantsInternal(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data) override;
+        void DispatchIndirectInternal(Buffer& buffer, uint64_t offset) override;
         void DispatchInternal(uint32_t x, uint32_t y, uint32_t z) override;
         void BeginRenderingInternal(const RenderingInfo& info) override;
         void EndRenderingInternal() override;

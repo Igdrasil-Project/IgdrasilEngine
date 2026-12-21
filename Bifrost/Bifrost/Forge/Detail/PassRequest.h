@@ -23,6 +23,8 @@ namespace bifrost::forge::detail
         uint32_t outputIndex = 0, groupsX = 1, groupsY = 1, groupsZ = 1;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
         std::shared_ptr<Buffer> storage;
+        std::shared_ptr<Buffer> work;
+        uint64_t indirectOffset = UINT64_MAX;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         std::string gpuName;
         std::vector<GpuPassSection> gpuSections;

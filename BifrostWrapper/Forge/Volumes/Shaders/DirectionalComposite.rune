@@ -2,10 +2,13 @@ Shader "Forge/Volume/DirectionalComposite"
 {
     Properties
     {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
         UInt SpatialFilter = 2
         Bool TemporalHistory = false
-        UInt PreviewStride = 0
-        Float PreviewTime = 0
         Texture2D CacheOriginWeight = ""
         Texture2D CacheStartRadiance = ""
         Texture2D CacheStartTransmittance = ""
@@ -48,47 +51,39 @@ Shader "Forge/Volume/DirectionalComposite"
             // Order and image-space axes match ForgeDirectionalVolumeCache's capture views.
             float3 Direction(uint face, float2 p)
             {
-                switch (face)
-                {
-                    case 0: return float3(1, -p.y, p.x);
-                    case 1: return float3(-1, -p.y, -p.x);
-                    case 2: return float3(-p.x, 1, p.y);
-                    case 3: return float3(-p.x, -1, -p.y);
-                    case 4: return float3(-p.x, -p.y, 1);
-                    default: return float3(p.x, -p.y, -1);
-                }
-            }
+                float2 uv = p * .5 + .5;
+                float phi = (uv.x - .5) * 6.28318530718;
+                float y = 1 - 2 * uv.y;
+                float r = sqrt(max(0, 1-y*y));
+                return float3(r*cos(phi), y, r*sin(phi));
+}
 
             uint Face(float3 d)
             {
-                float3 a = abs(d);
-                if (a.x >= max(a.y, a.z)) return d.x >= 0 ? 0u : 1u;
-                if (a.y >= a.z) return d.y >= 0 ? 2u : 3u;
-                return d.z >= 0 ? 4u : 5u;
-            }
+                return 0u;
+}
 
             float2 Coordinates(uint face, float3 d)
             {
-                switch (face)
-                {
-                    case 0: return float2(d.z, -d.y) / abs(d.x);
-                    case 1: return float2(-d.z, -d.y) / abs(d.x);
-                    case 2: return float2(-d.x, d.z) / abs(d.y);
-                    case 3: return float2(-d.x, -d.z) / abs(d.y);
-                    case 4: return float2(-d.x, -d.y) / abs(d.z);
-                    default: return float2(d.x, -d.y) / abs(d.z);
-                }
-            }
+                d = normalize(d);
+                return float2(frac(atan2(d.z,d.x)/6.28318530718 + .5)*2-1, -d.y);
+}
 
             int2 Nearest(uint face, float3 direction)
             {
-                return clamp(int2((Coordinates(face, direction) * 0.5 + 0.5) * Resolution), 0, int(Resolution) - 1);
+                return clamp(int2((Coordinates(face, direction) * 0.5 + 0.5) * float2(2 * Resolution, Resolution)), 0, int2(2 * Resolution, Resolution) - 1);
             }
 
             int3 Address(uint face, int2 pixel)
             {
-                return int3(int2(face % 3, face / 3) * Resolution + pixel, 0);
-            }
+                int n = int(Resolution);
+                // Reflect across a pole and rotate longitude by pi.
+                if (pixel.y < 0) { pixel.y = -1 - pixel.y; pixel.x += n; }
+                else if (pixel.y >= n) { pixel.y = 2*n - 1 - pixel.y; pixel.x += n; }
+                pixel.x = ((pixel.x % (2*n)) + 2*n) % (2*n);
+                pixel.y = clamp(pixel.y, 0, n-1);
+                return int3(pixel, 0);
+}
 
             void Accumulate(inout Optical result, Optical sample, float spatial)
             {
@@ -144,119 +139,12 @@ Shader "Forge/Volume/DirectionalComposite"
                 return Optical(radiance.rgb, transmission, confidence, true);
             }
 
-            Optical Read(int3 address, float opaqueDistance)
-            {
-                float4 bounds = CacheBounds.Load(address);
-                float3 oldOrigin = CacheOriginWeight.Load(address).xyz;
-                if (!TemporalHistory || (uint(bounds.z) & 3u) != 1 || (bounds.y <= 0 && !HasOpaqueBoundary) ||
-                    length(CacheOrigin - oldOrigin) <= max(1, length(CacheOrigin)) * 1e-6)
-                    return ReadStored(address, opaqueDistance);
-                uint face = uint(address.y) / Resolution * 3 + uint(address.x) / Resolution;
-                int2 pixel = address.xy % int(Resolution);
-                int stride = int(CheckerboardSize);
-                int2 phase = pixel % stride;
-                float3 requested = normalize(Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1));
-                float distance = bounds.y > 0 ? max(1e-6, (max(0, bounds.x) + bounds.y) * .5) : 0;
-                if (HasOpaqueBoundary)
-                {
-                    float3 coreOrigin = mul(OpaqueWorldToUnitSphere, float4(CacheOrigin, 1)).xyz;
-                    float3 coreDirection = mul((float3x3)OpaqueWorldToUnitSphere, requested);
-                    float a = dot(coreDirection, coreDirection), b = dot(coreOrigin, coreDirection);
-                    float discriminant = b * b - a * (dot(coreOrigin, coreOrigin) - 1);
-                    if (a > 0 && discriminant >= 0)
-                    {
-                        float surfaceDistance = (-b - sqrt(discriminant)) / a;
-                        if (surfaceDistance > 0) distance = surfaceDistance;
-                    }
-                }
-                if (bounds.y <= 0 && distance <= 1e-6) return ReadStored(address, opaqueDistance);
-                float3 direction = CacheOrigin - oldOrigin + requested * distance;
-                if (dot(direction, direction) <= 1e-12) return ReadStored(address, opaqueDistance);
-                uint oldFace = Face(direction);
-                float2 coordinate = (Coordinates(oldFace, direction) * .5 + .5) * Resolution - .5;
-                float2 lattice = (coordinate - phase) / stride;
-                int2 lower = int2(floor(lattice));
-                float2 fraction = frac(lattice);
-                int2 last = (int(Resolution) - 1 - phase) / stride;
-                Optical result = Optical(0, 0, 0, true);
-                // Reproject on the same captured lattice. Nearest sampling across phases
-                // alternates capture origins and turns a moving silhouette into checkerboard.
-                for (int y = 0; y < 2; ++y)
-                    for (int x = 0; x < 2; ++x)
-                    {
-                        float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
-                        if (weight <= 0) continue;
-                        int2 samplePixel = clamp(lower + int2(x, y), 0, last) * stride + phase;
-                        Accumulate(result, ReadStored(Address(oldFace, samplePixel), opaqueDistance), weight);
-                    }
-                return result.confidence > 0 ? Normalize(result) : ReadStored(address, opaqueDistance);
-            }
-            bool PreferHistory(int3 candidate, int3 current)
-            {
-                uint candidateId = uint(CacheBounds.Load(candidate).z);
-                uint currentId = uint(CacheBounds.Load(current).z);
-                if ((candidateId & 3u) != 1) return false;
-                if ((currentId & 3u) != 1) return true;
-                if ((candidateId >> 2) != (currentId >> 2)) return (candidateId >> 2) > (currentId >> 2);
-                float candidateTime = CacheBounds.Load(candidate).w;
-                float currentTime = CacheBounds.Load(current).w;
-                if (candidateTime != currentTime) return candidateTime > currentTime;
-                float candidateDistance = length(CacheOriginWeight.Load(candidate).xyz - CacheOrigin);
-                float currentDistance = length(CacheOriginWeight.Load(current).xyz - CacheOrigin);
-                return candidateDistance + max(1, length(CacheOrigin)) * 1e-6 < currentDistance;
-            }
-
-            int3 CoarseAddress(uint face, int2 pixel)
-            {
-                if (all(pixel >= 0) && all(pixel < int(Resolution))) return Address(face, pixel);
-                float3 direction = Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1);
-                uint neighbor = Face(direction);
-                return Address(neighbor, Nearest(neighbor, direction));
-            }
-
-            Optical TemporalCell(uint face, int2 pixel, float opaqueDistance, Optical exact)
-            {
-                int stride = int(CheckerboardSize);
-                int2 cell = pixel / stride;
-                int3 original = Address(face, pixel);
-                int3 best = original;
-                // Pick the freshest available phase within this checkerboard cell. A valid
-                // old fine texel must not hide a new nearby phase after the origin moved.
-                for (int y = 0; y < stride; ++y)
-                    for (int x = 0; x < stride; ++x)
-                    {
-                        int2 p = cell * stride + int2(x, y);
-                        if (any(p >= int(Resolution))) continue;
-                        int3 candidate = Address(face, p);
-                        if (PreferHistory(candidate, best)) best = candidate;
-                    }
-                if (!PreferHistory(best, original)) return exact;
-                int2 phase = (best.xy % int(Resolution)) % stride;
-                float2 lattice = (float2(pixel) - phase) / stride;
-                int2 lower = int2(floor(lattice));
-                float2 fraction = frac(lattice);
-                Optical result = Optical(0, 0, 0, true);
-                for (int y = 0; y < 2; ++y)
-                    for (int x = 0; x < 2; ++x)
-                    {
-                        float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
-                        if (weight <= 0) continue;
-                        int3 anchor = CoarseAddress(face, (lower + int2(x, y)) * stride + phase);
-                        if (PreferHistory(best, anchor)) continue;
-                        Accumulate(result, Read(anchor, opaqueDistance), weight);
-                    }
-                return result.confidence > 0 ? Normalize(result) : exact;
-            }
             Optical Load(uint face, int2 pixel, float opaqueDistance)
             {
-                Optical exact = Read(Address(face, pixel), opaqueDistance);
-                if (TemporalHistory && CheckerboardSize > 1) exact = TemporalCell(face, pixel, opaqueDistance, exact);
+                Optical exact = ReadStored(Address(face, pixel), opaqueDistance);
                 if (!exact.compatible || exact.confidence > 0 || CheckerboardSize == 1) return exact;
-
-                // Use the current generation's coarse lattice when fine texels are not yet usable.
                 int stride = int(CheckerboardSize);
                 int2 cell = pixel / stride;
-                int last = (int(Resolution) - 1) / stride;
                 float2 fraction = float2(pixel % stride) / stride;
                 Optical result = Optical(0, 0, 0, true);
                 for (int y = 0; y < 2; ++y)
@@ -264,147 +152,18 @@ Shader "Forge/Volume/DirectionalComposite"
                     {
                         float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
                         if (weight <= 0) continue;
-                        int3 anchor = Address(face, min(cell + int2(x, y), last) * stride);
-                        Accumulate(result, Read(anchor, opaqueDistance), weight);
+                        int2 anchor = (cell + int2(x, y)) * stride;
+                        if (anchor.y >= int(Resolution)) continue;
+                        Accumulate(result, ReadStored(Address(face, anchor), opaqueDistance), weight);
                     }
                 return Normalize(result);
             }
 
             Optical Tap(uint face, int2 pixel, float opaqueDistance)
             {
-                bool2 crossed = bool2(pixel.x < 0 || pixel.x >= int(Resolution), pixel.y < 0 || pixel.y >= int(Resolution));
-                if (!any(crossed)) return Load(face, pixel, opaqueDistance);
-                float2 plane = (float2(pixel) + 0.5) * (2.0 / Resolution) - 1;
-                if (all(crossed))
-                {
-                    // The fourth bilinear tap at a cube vertex belongs equally to all three faces.
-                    float3 direction = Direction(face, sign(plane));
-                    uint fx = direction.x > 0 ? 0u : 1u;
-                    uint fy = direction.y > 0 ? 2u : 3u;
-                    uint fz = direction.z > 0 ? 4u : 5u;
-                    Optical corner = Optical(0, 0, 0, true);
-                    Accumulate(corner, Load(fx, Nearest(fx, direction), opaqueDistance), 1.0 / 3);
-                    Accumulate(corner, Load(fy, Nearest(fy, direction), opaqueDistance), 1.0 / 3);
-                    Accumulate(corner, Load(fz, Nearest(fz, direction), opaqueDistance), 1.0 / 3);
-                    return Normalize(corner);
-                }
-                float3 direction = Direction(face, plane);
-                uint adjacent = Face(direction);
-                return Load(adjacent, Nearest(adjacent, direction), opaqueDistance);
-            }
+                return Load(face, Address(face, pixel).xy, opaqueDistance);
+}
 
-            bool CoreHit(float3 origin, float3 direction)
-            {
-                float3 o = mul(OpaqueWorldToUnitSphere, float4(origin, 1)).xyz;
-                float3 d = mul((float3x3)OpaqueWorldToUnitSphere, direction);
-                float a = dot(d, d), b = dot(o, d), c = dot(o, o) - 1;
-                float discriminant = b * b - a * c;
-                return a > 0 && discriminant >= 0 && (-b - sqrt(max(0, discriminant))) / a > 0;
-            }
-
-            float SupportLength(float3 origin, float3 direction)
-            {
-                if (!HasOpticalBoundary) return 1;
-                float3 o = mul(OpticalWorldToUnitSphere, float4(origin, 1)).xyz;
-                float3 d = mul((float3x3)OpticalWorldToUnitSphere, direction);
-                float a = dot(d, d), b = dot(o, d), c = dot(o, o) - 1;
-                float discriminant = b * b - a * c;
-                if (a <= 0 || discriminant <= 0) return 0;
-                float entry = max(0, (-b - sqrt(discriminant)) / a);
-                float exit = (-b + sqrt(discriminant)) / a;
-                if (HasOpaqueBoundary)
-                {
-                    o = mul(OpaqueWorldToUnitSphere, float4(origin, 1)).xyz;
-                    d = mul((float3x3)OpaqueWorldToUnitSphere, direction);
-                    a = dot(d, d); b = dot(o, d); c = dot(o, o) - 1;
-                    discriminant = b * b - a * c;
-                    if (a > 0 && discriminant >= 0)
-                    {
-                        float core = (-b - sqrt(discriminant)) / a;
-                        if (core > 0) exit = min(exit, core);
-                    }
-                }
-                return max(0, exit - entry);
-            }
-            Optical PreviewRead(uint face, int2 pixel, float opaqueDistance, bool coreHit, float supportLength)
-            {
-                int3 address = Address(face, pixel);
-                if (HasOpaqueBoundary)
-                {
-                    float3 direction = normalize(Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1));
-                    if (CoreHit(CacheOriginWeight.Load(address).xyz, direction) != coreHit)
-                        return Optical(0, 0, 0, true);
-                }
-                Optical sample = Read(address, opaqueDistance);
-                if (HasOpticalBoundary && sample.confidence > 0)
-                {
-                    float3 direction = normalize(Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1));
-                    float sourceLength = SupportLength(CacheOriginWeight.Load(address).xyz, direction);
-                    if (sourceLength <= 0) return Optical(0, 0, 0, true);
-                    // Boundary reconstruction of cached optical terms using an averaged
-                    // extinction coefficient; no density queries or integration rays.
-                    float scale = saturate(supportLength / sourceLength);
-                    float3 transmission = pow(max(sample.transmission, 1e-6), scale);
-                    float3 ratio = (1 - transmission) / max(1 - sample.transmission, 1e-5);
-                    sample.radiance *= select(sample.transmission < .99999, ratio, float3(scale));
-                    sample.transmission = transmission;
-                }
-                return sample;
-            }
-            Optical PreviewTap(uint face, int2 pixel, float opaqueDistance, bool coreHit, float supportLength)
-            {
-                if (all(pixel >= 0) && all(pixel < int(Resolution))) return PreviewRead(face, pixel, opaqueDistance, coreHit, supportLength);
-                float3 direction = Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1);
-                uint adjacent = Face(direction);
-                float2 coordinate = (Coordinates(adjacent, direction) * .5 + .5) * Resolution - .5;
-                float2 lattice = coordinate / PreviewStride;
-                int2 lower = int2(floor(lattice));
-                float2 fraction = frac(lattice);
-                int last = (int(Resolution) - 1) / int(PreviewStride);
-                Optical result = Optical(0, 0, 0, true);
-                for (int y = 0; y < 2; ++y)
-                    for (int x = 0; x < 2; ++x)
-                    {
-                        float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
-                        if (weight <= 0) continue;
-                        int2 p = clamp(lower + int2(x, y), 0, last) * int(PreviewStride);
-                        Accumulate(result, PreviewRead(adjacent, p, opaqueDistance, coreHit, supportLength), weight);
-                    }
-                return Normalize(result);
-            }
-
-            Optical Preview(uint face, float2 coordinate, float opaqueDistance, bool coreHit, float supportLength)
-            {
-                float2 lattice = coordinate / PreviewStride;
-                int2 lower = int2(floor(lattice));
-                float2 fraction = frac(lattice);
-                Optical result = Optical(0, 0, 0, true);
-                for (int y = 0; y < 2; ++y)
-                    for (int x = 0; x < 2; ++x)
-                    {
-                        float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
-                        if (weight <= 0) continue;
-                        Accumulate(result, PreviewTap(face, (lower + int2(x, y)) * int(PreviewStride), opaqueDistance, coreHit, supportLength), weight);
-                    }
-                if (result.confidence <= 0)
-                {
-                    // Extrapolate a cached sample on the same side of a tiny silhouette.
-                    // This reconstructs stored optics and never invokes the integrator.
-                    float nearestDistance = 1e30;
-                    for (int y = -1; y <= 2; ++y)
-                        for (int x = -1; x <= 2; ++x)
-                        {
-                            float2 delta = float2(x, y) - fraction;
-                            float distance = dot(delta, delta);
-                            if (distance >= nearestDistance) continue;
-                            Optical sample = PreviewTap(face, (lower + int2(x, y)) * int(PreviewStride), opaqueDistance, coreHit, supportLength);
-                            if (!sample.compatible || sample.confidence <= 0) continue;
-                            result = sample;
-                            nearestDistance = distance;
-                        }
-                }
-                return Normalize(result);
-            }
             float4 main(float2 uv : TEXCOORD0, float4 fragment : SV_Position) : SV_Target0
             {
                 float4 scene = RuneSampleColor(uv);
@@ -436,21 +195,7 @@ Shader "Forge/Volume/DirectionalComposite"
                             opaqueDistance = 3.402823e38;
                     }
                     uint face = Face(ray.Direction);
-                    float2 xy = (Coordinates(face, ray.Direction) * 0.5 + 0.5) * Resolution - 0.5;
-                    if (TemporalHistory && PreviewStride > 0)
-                    {
-                        int3 nearest = Address(face, clamp(int2(floor(xy + .5)), 0, int(Resolution) - 1));
-                        float4 metadata = CacheBounds.Load(nearest);
-                        bool refined = (uint(metadata.z) & 3u) == 1 && (uint(metadata.z) >> 2) == CacheGeneration &&
-                            CacheOriginWeight.Load(nearest).w <= CheckerboardSize && metadata.w >= PreviewTime &&
-                            length(CacheOriginWeight.Load(nearest).xyz - CacheOrigin) <= max(1, length(CacheOrigin)) * 1e-6;
-                        if (!refined)
-                        {
-                            Optical coarse = Preview(face, xy, opaqueDistance, HasOpaqueBoundary && CoreHit(ray.Origin, ray.Direction), SupportLength(ray.Origin, ray.Direction));
-                            if (coarse.compatible && coarse.confidence > 0)
-                                return float4(max(0, coarse.radiance) + saturate(coarse.transmission) * scene.rgb, scene.a);
-                        }
-                    }
+                    float2 xy = (Coordinates(face, ray.Direction) * 0.5 + 0.5) * float2(2 * Resolution, Resolution) - 0.5;
                     int2 lower = SpatialFilter == 0 ? int2(floor(xy + 0.5)) : int2(floor(xy));
                     float2 fraction = SpatialFilter == 0 ? float2(0, 0) : frac(xy);
                     for (int y = 0; y < 2; ++y)

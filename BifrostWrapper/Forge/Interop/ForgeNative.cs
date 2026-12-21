@@ -7,6 +7,11 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge.Interop;
 internal static unsafe class ForgeNative
 {
     private const string Library = "Bifrost";
+    [DllImport(Library, EntryPoint = "bfForgeCreateComputeBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateComputeBuffer(ForgeSafeHandle context, uint words, out ulong handle);
+    [DllImport(Library, EntryPoint = "bfForgeDispatchBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int DispatchBuffer(ForgeSafeHandle frame, ForgeSafeHandle program, ForgeSafeHandle target,
+        uint x, uint y, uint z, uint index, ulong color, ulong depth, ulong ids, ForgeSafeHandle work, ulong offset);
     [DllImport(Library, EntryPoint = "bfForgeTextureWithSampler", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int TextureWithSampler(ForgeSafeHandle texture, uint filter, uint u, uint v, out ulong handle);
     private const CallingConvention Convention = CallingConvention.Cdecl;

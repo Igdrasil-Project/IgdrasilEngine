@@ -47,7 +47,8 @@ namespace bifrost::forge
         void EndGpuSection();
         void LabelGpuPass(const std::string& name);
         void Dispatch(const ComputeProgram& program, const RenderTarget& target, uint32_t x, uint32_t y, uint32_t z,
-            uint32_t colorIndex = 0, const Texture* inputColor = nullptr, const Texture* inputDepth = nullptr, const Texture* inputIds = nullptr);
+            uint32_t colorIndex = 0, const Texture* inputColor = nullptr, const Texture* inputDepth = nullptr, const Texture* inputIds = nullptr,
+            std::shared_ptr<Buffer> work = {}, uint64_t indirectOffset = UINT64_MAX);
         void Draw(const Mesh& mesh, const Material& material, const Matrix4& transform = {});
         /// Queues a draw with UV scale.xy and offset.zw, useful for texture atlases.
         void Draw(const Mesh& mesh, const Material& material, const Matrix4& transform, const std::array<float, 4>& uvTransform);

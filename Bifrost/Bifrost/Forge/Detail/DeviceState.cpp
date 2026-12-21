@@ -66,6 +66,7 @@ namespace bifrost::forge::detail
             p.bindings.push_back({13,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
             p.bindings.push_back({14,DescriptorType::UniformBuffer,1,ShaderStageFlags::Compute});
             p.bindings.push_back({15,DescriptorType::StorageBuffer,1,ShaderStageFlags::Compute});
+            p.bindings.push_back({16,DescriptorType::StorageBuffer,1,ShaderStageFlags::Compute});
             computeBindings = &device->CreateDescriptorSetLayout(p);
         }
         if (!computeLayout) { PipelineLayoutProperties p{}; p.setLayouts = {computeBindings}; computeLayout = &device->CreatePipelineLayout(p); }

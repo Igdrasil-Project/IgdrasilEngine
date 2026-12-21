@@ -2,6 +2,11 @@ Shader "Forge Volume Debug"
 {
     Properties
     {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
         [Enum("Mask", "Count", "EntryDistance", "ExitDistance", "Length", "VolumeID", "Overflow", "MediumImplementationID", "MediumInstanceIndex", "Overlap")]
         UInt DebugMode = 0
         UInt IntervalIndex = 0

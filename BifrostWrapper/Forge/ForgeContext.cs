@@ -113,6 +113,15 @@ public sealed partial class ForgeContext : ForgeObject
         }
     }
 
+    /// <summary>Allocates uninitialized GPU storage for RuneWork and indirect command triples.</summary>
+    public ForgeComputeBuffer CreateComputeBuffer(uint words)
+    {
+        CheckUsable();
+        ArgumentOutOfRangeException.ThrowIfZero(words);
+        ForgeNative.Check(ForgeNative.CreateComputeBuffer(Handle, words, out var handle));
+        return new ForgeComputeBuffer(handle, this, words);
+    }
+
     /// <summary>Uploads an immutable read-only storage buffer of 32-bit words for a Rune StorageBuffer property.</summary>
     public unsafe ForgeStorageBuffer CreateStorageBuffer(ReadOnlySpan<uint> words)
     {

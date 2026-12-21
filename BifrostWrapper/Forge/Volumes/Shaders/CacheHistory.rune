@@ -26,55 +26,45 @@ Shader "Forge/Volume/CacheHistory"
         Fragment = """
             float3 Direction(uint face, float2 p)
             {
-                switch (face)
-                {
-                    case 0: return float3(1, -p.y, p.x);
-                    case 1: return float3(-1, -p.y, -p.x);
-                    case 2: return float3(-p.x, 1, p.y);
-                    case 3: return float3(-p.x, -1, -p.y);
-                    case 4: return float3(-p.x, -p.y, 1);
-                    default: return float3(p.x, -p.y, -1);
-                }
-            }
+                float2 uv = p * .5 + .5;
+                float phi = (uv.x - .5) * 6.28318530718;
+                float y = 1 - 2 * uv.y;
+                float r = sqrt(max(0, 1-y*y));
+                return float3(r*cos(phi), y, r*sin(phi));
+}
 
             uint Face(float3 d)
             {
-                float3 a = abs(d);
-                if (a.x >= max(a.y, a.z)) return d.x >= 0 ? 0u : 1u;
-                if (a.y >= a.z) return d.y >= 0 ? 2u : 3u;
-                return d.z >= 0 ? 4u : 5u;
-            }
+                return 0u;
+}
 
             float2 Coordinates(uint face, float3 d)
             {
-                switch (face)
-                {
-                    case 0: return float2(d.z, -d.y) / abs(d.x);
-                    case 1: return float2(-d.z, -d.y) / abs(d.x);
-                    case 2: return float2(-d.x, d.z) / abs(d.y);
-                    case 3: return float2(-d.x, -d.z) / abs(d.y);
-                    case 4: return float2(-d.x, -d.y) / abs(d.z);
-                    default: return float2(d.x, -d.y) / abs(d.z);
-                }
-            }
+                d = normalize(d);
+                return float2(frac(atan2(d.z,d.x)/6.28318530718 + .5)*2-1, -d.y);
+}
 
             int2 Nearest(uint face, float3 direction)
             {
-                return clamp(int2((Coordinates(face, direction) * 0.5 + 0.5) * Resolution), 0, int(Resolution) - 1);
+                return clamp(int2((Coordinates(face, direction) * 0.5 + 0.5) * float2(2 * Resolution, Resolution)), 0, int2(2 * Resolution, Resolution) - 1);
             }
 
             int3 Address(uint face, int2 pixel)
             {
-                return int3(int2(face % 3, face / 3) * Resolution + pixel, 0);
-            }
+                int n = int(Resolution);
+                // Longitude is periodic. Clamp latitude at the polar boundary.
+                pixel.x = ((pixel.x % (2*n)) + 2*n) % (2*n);
+                pixel.y = clamp(pixel.y, 0, n-1);
+                return int3(pixel, 0);
+}
 
             int3 HistoryAddress(int3 address)
             {
                 float4 bounds = PreviousBounds.Load(address);
                 if ((uint(bounds.z) & 3u) != 1 || bounds.y <= 0) return address;
-                uint face = uint(address.y) / Resolution * 3 + uint(address.x) / Resolution;
-                int2 pixel = address.xy % int(Resolution);
-                float3 requested = normalize(Direction(face, (float2(pixel) + .5) * (2.0 / Resolution) - 1));
+                uint face = 0;
+                int2 pixel = address.xy;
+                float3 requested = normalize(Direction(face, (float2(pixel) + .5) * (2.0 / float2(2 * Resolution, Resolution)) - 1));
                 float distance = max(1e-6, (max(0, bounds.x) + bounds.y) * .5);
                 for (uint iteration = 0; iteration < 2; ++iteration)
                 {

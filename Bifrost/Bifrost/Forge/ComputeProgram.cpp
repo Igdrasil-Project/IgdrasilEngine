@@ -47,6 +47,7 @@ namespace bifrost::forge
         _state->EnsureComputeLayouts();
         state->shader = &_state->device->CreateShader(shader);
         state->usesSceneResources = detail::UsesSceneResources(shader);
+        state->usesWork = detail::HasDecoration(shader,33,16); // Binding 16 is reserved for RuneWork.
         ComputePipelineProperties p{}; p.layout = state->usesSceneResources ? _state->sceneComputeLayout : _state->computeLayout; p.stage = {state->shader,ShaderStageFlags::Compute};
         state->pipeline = &_state->device->CreateComputePipeline(p);
         state->fallback = GetWhiteTexture();

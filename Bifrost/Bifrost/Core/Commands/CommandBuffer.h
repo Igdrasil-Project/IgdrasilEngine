@@ -61,6 +61,7 @@ namespace bifrost
         virtual void BindDescriptorSetsInternal(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet,
             const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets) = 0;
         virtual void PushConstantsInternal(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data) = 0;
+        virtual void DispatchIndirectInternal(Buffer& buffer, uint64_t offset) = 0;
         virtual void DispatchInternal(uint32_t x, uint32_t y, uint32_t z) = 0;
         virtual void BeginRenderingInternal(const RenderingInfo& info) = 0;
         virtual void EndRenderingInternal() = 0;
@@ -103,6 +104,7 @@ namespace bifrost
         void BindDescriptorSets(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet,
             const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets = {});
         void PushConstants(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data);
+        void DispatchIndirect(Buffer& buffer, uint64_t offset);
         void Dispatch(uint32_t x, uint32_t y = 1, uint32_t z = 1);
         void BeginRendering(const RenderingInfo& info);
         void EndRendering();

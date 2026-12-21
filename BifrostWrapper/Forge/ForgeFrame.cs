@@ -117,8 +117,26 @@ public sealed class ForgeFrame : ForgeObject
     /// <param name="inputColor">Optional sampled color.</param>
     /// <param name="inputDepth">Optional sampled depth.</param>
     /// <param name="inputIds">Optional unsigned RG/RGBA texture read by RuneLoadIds.</param>
+    /// <param name="work">Optional writable RuneWork buffer.</param>
+    /// <param name="indirectOffset">Byte offset to three GPU group counts in work. Null uses direct counts.</param>
     public void Dispatch(ForgeComputeProgram program, ForgeRenderTarget target, uint groupsX, uint groupsY = 1, uint groupsZ = 1,
-        uint colorIndex = 0, ForgeTexture? inputColor = null, ForgeTexture? inputDepth = null, ForgeTexture? inputIds = null)
+        uint colorIndex = 0, ForgeTexture? inputColor = null, ForgeTexture? inputDepth = null, ForgeTexture? inputIds = null) =>
+        DispatchBound(program, target, groupsX, groupsY, groupsZ, colorIndex, inputColor, inputDepth, inputIds, null, null);
+
+    public void Dispatch(ForgeComputeProgram program, ForgeRenderTarget target, ForgeComputeBuffer work,
+        uint groupsX, uint groupsY = 1, uint groupsZ = 1, uint colorIndex = 0, ForgeTexture? inputColor = null,
+        ForgeTexture? inputDepth = null, ForgeTexture? inputIds = null) =>
+        DispatchBound(program, target, groupsX, groupsY, groupsZ, colorIndex, inputColor, inputDepth, inputIds, work, null);
+
+    /// <summary>Read three group counts at the aligned byte offset in the bound RuneWork buffer.</summary>
+    public void DispatchIndirect(ForgeComputeProgram program, ForgeRenderTarget target, ForgeComputeBuffer work,
+        uint indirectOffset = 0, uint colorIndex = 0, ForgeTexture? inputColor = null, ForgeTexture? inputDepth = null,
+        ForgeTexture? inputIds = null) =>
+        DispatchBound(program, target, 1, 1, 1, colorIndex, inputColor, inputDepth, inputIds, work, indirectOffset);
+
+    internal void DispatchBound(ForgeComputeProgram program, ForgeRenderTarget target, uint groupsX, uint groupsY, uint groupsZ,
+        uint colorIndex, ForgeTexture? inputColor, ForgeTexture? inputDepth, ForgeTexture? inputIds,
+        ForgeComputeBuffer? work, uint? indirectOffset)
     {
         CheckUsable(); ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(target);
         CheckCompatible(program); CheckCompatible(target);
@@ -135,7 +153,13 @@ public sealed class ForgeFrame : ForgeObject
         var color = inputColor is null ? 0ul : unchecked((ulong)inputColor.Handle.DangerousGetHandle().ToInt64());
         var depth = inputDepth is null ? 0ul : unchecked((ulong)inputDepth.Handle.DangerousGetHandle().ToInt64());
         program.FlushParameters();
-        var status = ForgeNative.DispatchWithIds(Handle,program.Handle,target.Handle,groupsX,groupsY,groupsZ,colorIndex,color,depth,ids);
+        if (work != null) CheckCompatible(work);
+        if (indirectOffset is uint offset && (work == null || offset % 4 != 0 || offset / 4 + 3 > work.WordCount))
+            throw new ArgumentOutOfRangeException(nameof(indirectOffset));
+        var status = work == null
+            ? ForgeNative.DispatchWithIds(Handle,program.Handle,target.Handle,groupsX,groupsY,groupsZ,colorIndex,color,depth,ids)
+            : ForgeNative.DispatchBuffer(Handle,program.Handle,target.Handle,groupsX,groupsY,groupsZ,colorIndex,color,depth,ids,
+                work.Handle, (ulong?)indirectOffset ?? ulong.MaxValue);
         GC.KeepAlive(inputColor); GC.KeepAlive(inputDepth); GC.KeepAlive(inputIds); ForgeNative.Check(status); _hasExplicitWork = true;
     }
 

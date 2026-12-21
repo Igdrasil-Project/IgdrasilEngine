@@ -23,6 +23,7 @@ public sealed class ForgeVolumePass : IDisposable
     private ForgeRenderTarget? _descriptors;
     private ForgeTexture? _opaqueDepth;
     private ForgeVolumeDepthEncoding _depthEncoding;
+    private ForgeVolumeRayMapping? _rayMapping;
     private ForgeParameters? _instanceOwner;
     private bool _disposed;
 
@@ -73,11 +74,11 @@ public sealed class ForgeVolumePass : IDisposable
         return new(context, compiler);
     }
 
-    /// <summary>Creates a persistent fixed-origin directional cache using this pass for face intervals.</summary>
+    /// <summary>Creates a persistent fixed-origin directional cache using this pass for spherical intervals.</summary>
     /// <param name="compiler">Forge material compiler.</param>
-    /// <param name="resolution">Square resolution of each cubemap face, independent of the window.</param>
-    /// <param name="tileSize">Nominal tile size in texels, from 2 to 32. Default is 16.</param>
-    /// <param name="checkerboardSize">Sparse sampling block size, 1, 2 or 4.</param>
+    /// <param name="resolution">Height of the 2:1 equal-area spherical map, independent of the window.</param>
+    /// <param name="tileSize">Nominal tile size in texels, a power of two from 2 to resolution. Default is 16.</param>
+    /// <param name="checkerboardSize">Sparse sampling block size, a power of two from 1 to tileSize.</param>
     /// <returns>Caller-owned cache. Keep this volume pass alive for cache captures.</returns>
     public ForgeDirectionalVolumeCache CreateDirectionalCache(ForgeMaterialCompiler compiler, uint resolution = 128, uint tileSize = 16,
         uint checkerboardSize = 1) =>
@@ -108,7 +109,7 @@ public sealed class ForgeVolumePass : IDisposable
     /// <param name="maximumDistance">Optional positive finite world distance along the ray.</param>
     public void RecordVolumes(ForgeFrame frame, ForgeRenderTarget opaqueScene, ForgeView view,
         IReadOnlyList<ForgeVolume> volumes, ForgeVolumeDepthEncoding depthEncoding = ForgeVolumeDepthEncoding.Perspective,
-        float? maximumDistance = null)
+        float? maximumDistance = null, ForgeVolumeRayMapping? rayMapping = null)
     {
         ArgumentNullException.ThrowIfNull(volumes);
         if (maximumDistance is { } limit && (!float.IsFinite(limit) || limit <= 0))
@@ -132,7 +133,7 @@ public sealed class ForgeVolumePass : IDisposable
             snapshot.Add(new ForgeVolumeDescriptor(volume.Id, volume.Transform, extents, ForgeVolumeShape.Ellipsoid,
                 medium.ImplementationId, medium.InstanceIndex) { Sphere = bounds });
         }
-        RecordCore(frame, opaqueScene, view, snapshot, depthEncoding, maximumDistance ?? float.MaxValue, started);
+        RecordCore(frame, opaqueScene, view, snapshot, depthEncoding, maximumDistance ?? float.MaxValue, started, rayMapping);
         _instanceOwner = owner;
     }
 
@@ -147,7 +148,7 @@ public sealed class ForgeVolumePass : IDisposable
         RecordCore(frame, opaqueScene, view, volumes, depthEncoding, float.MaxValue, Stopwatch.GetTimestamp());
 
     private void RecordCore(ForgeFrame frame, ForgeRenderTarget opaqueScene, ForgeView view,
-        IReadOnlyList<ForgeVolumeDescriptor> volumes, ForgeVolumeDepthEncoding depthEncoding, float maximumDistance, long started)
+        IReadOnlyList<ForgeVolumeDescriptor> volumes, ForgeVolumeDepthEncoding depthEncoding, float maximumDistance, long started, ForgeVolumeRayMapping? rayMapping = null)
     {
         Check();
         ArgumentNullException.ThrowIfNull(frame);
@@ -165,7 +166,8 @@ public sealed class ForgeVolumePass : IDisposable
         var projection = view.GetProjection(width, height);
         ValidateAffine(view.View);
 
-        var records = Prepare(volumes, view, projection, width, height);
+        var records = Prepare(volumes, view, projection, width, height, rayMapping.HasValue);
+        ForgeVolumeRayMapping.Bind(_geometry.Parameters, rayMapping);
         var drawOrder = records.Where(record => record.ClipRectangle.HasValue).OrderByDescending(record => record.Data.VolumeId).ToArray();
         LastPreparationTime = Stopwatch.GetElapsedTime(started);
         _opaqueDepth?.Dispose();
@@ -225,6 +227,7 @@ public sealed class ForgeVolumePass : IDisposable
 
         _opaqueDepth = opaqueDepth.Retain();
         _depthEncoding = depthEncoding;
+        _rayMapping = rayMapping;
         _instanceOwner = null;
         frame.SetView(view);
     }
@@ -238,6 +241,7 @@ public sealed class ForgeVolumePass : IDisposable
         if (_instanceOwner != null && !ReferenceEquals(parameters, _instanceOwner))
             throw new ArgumentException("Bind volume instances to their owning Rune pipeline parameters.", nameof(parameters));
         parameters.SetUInt(ForgeVolumeShaderDeclarations.DepthEncodingProperty, (uint)_depthEncoding);
+        ForgeVolumeRayMapping.Bind(parameters, _rayMapping);
         for (var layer = 0; layer < _layers.Length; layer++)
         {
             using var texture = _layers[layer].GetColorTexture();
@@ -311,7 +315,7 @@ public sealed class ForgeVolumePass : IDisposable
     }
 
     private static List<Capture> Prepare(IReadOnlyList<ForgeVolumeDescriptor> volumes, ForgeView view,
-        FMatrix4x4 projection, uint width, uint height)
+        FMatrix4x4 projection, uint width, uint height, bool spherical)
     {
         var ids = new HashSet<uint>();
         var records = new List<Capture>(volumes.Count);
@@ -336,7 +340,7 @@ public sealed class ForgeVolumePass : IDisposable
             if (!IsFinite(inverse) || !IsFinite(Narrow(boundsToView)) || !IsFinite(viewToBounds))
                 throw new ArgumentException("Volume bounds or their inverse are outside the finite rendering range.", nameof(volumes));
 
-            var rectangle = ProjectBounds(boundsToView, view, projection, width, height, volume.Sphere.HasValue);
+            var rectangle = spherical ? new FVector4(-1,-1,1,1) : ProjectBounds(boundsToView, view, projection, width, height, volume.Sphere.HasValue);
             records.Add(new(volume, inverse, viewToBounds, (uint)records.Count, rectangle));
         }
         return records;

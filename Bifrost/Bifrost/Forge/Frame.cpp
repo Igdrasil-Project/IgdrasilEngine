@@ -1,4 +1,5 @@
 #include "Frame.h"
+#include "../Core/Buffers/Buffer.h"
 #include "Detail/ColorFormats.h"
 #include "Detail/WindowState.h"
 #include "Detail/MeshState.h"
@@ -79,7 +80,8 @@ namespace bifrost::forge
         _passes.back().count = _draws.size() - _passes.back().first; _passActive = false;
     }
     void Frame::Dispatch(const ComputeProgram& program, const RenderTarget& target, uint32_t x, uint32_t y, uint32_t z,
-        uint32_t colorIndex, const Texture* inputColor, const Texture* inputDepth, const Texture* inputIds)
+        uint32_t colorIndex, const Texture* inputColor, const Texture* inputDepth, const Texture* inputIds,
+        std::shared_ptr<Buffer> work, uint64_t indirectOffset)
     {
         CheckActive();
         if (_passActive) throw std::logic_error("Compute dispatch must be outside a graphics pass.");
@@ -92,12 +94,20 @@ namespace bifrost::forge
         if (inputColor && inputColor->_state->aspect != ImageAspect::Color) throw std::invalid_argument("InputColor requires a color texture.");
         if (inputColor && detail::IsUnsignedColor(inputColor->ColorFormat())) throw std::invalid_argument("Unsigned texture requires inputIds or a typed property.");
         if (inputIds && detail::UnsignedChannels(inputIds->ColorFormat()) < 2) throw std::invalid_argument("Input IDs require unsigned RG/RGBA.");
+        if (program._state->usesWork && !work) throw std::invalid_argument("Bind a compute buffer for RuneWork.");
+        if (work && (&work->getDevice() != _window->owner->device ||
+            work->getProperties().usage != (BufferUsage::Storage | BufferUsage::Indirect)))
+            throw std::invalid_argument("Expected a writable compute buffer from this context.");
+        if (indirectOffset != UINT64_MAX && (!work || indirectOffset % 4 ||
+            indirectOffset > work->getProperties().size || work->getProperties().size - indirectOffset < 12))
+            throw std::invalid_argument("Indirect dispatch requires three aligned uints.");
         program._state->ValidateDispatch(x,y,z);
         if (program._state->outputFormat != target._state->description.colorFormats[colorIndex])
             throw std::invalid_argument("Compute output format does not match the storage attachment.");
         if (_passes.size() >= 1024) throw std::length_error("Forge pass limit exceeded.");
         if (_passes.empty() && !_draws.empty()) { _passes.push_back({nullptr,_view,{},0,_draws.size()}); _passes.back().lighting = _lighting; }
         detail::PassRequest pass{}; pass.target = target._state; pass.compute = program._state; pass.parameters = program._state->parameters; pass.storage = program._state->storage; pass.textureParameters = program._state->textureParameters; pass.lighting = _lighting; pass.view = _view;
+        pass.work = std::move(work); pass.indirectOffset = indirectOffset;
         pass.outputIndex = colorIndex; pass.groupsX = x; pass.groupsY = y; pass.groupsZ = z;
         pass.inputColor = inputColor ? inputColor->_state : nullptr; pass.inputDepth = inputDepth ? inputDepth->_state : nullptr; pass.inputIds = inputIds ? inputIds->_state : nullptr;
         _passes.push_back(std::move(pass));

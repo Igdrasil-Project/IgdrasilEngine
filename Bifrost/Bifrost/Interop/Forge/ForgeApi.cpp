@@ -486,6 +486,18 @@ extern "C"
     { return Guard([&] { Get<forge::ComputeProgram>(owner)->SetStorageBuffer(buffer ? Get<Buffer>(buffer) : nullptr); }); }
     int32_t bfForgeSetMaterialTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::Material>(owner)->SetTextureParameter(index,value.get()); }); }
     int32_t bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::ComputeProgram>(owner)->SetTextureParameter(index,value.get()); }); }
+    int32_t bfForgeCreateComputeBuffer(uint64_t context, uint32_t words, uint64_t* result)
+    { return Result(result,[&] { return Put(Get<forge::RenderContext>(context)->CreateComputeBuffer(words)); }); }
+    int32_t bfForgeDispatchBuffer(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids, uint64_t work, uint64_t offset)
+    {
+        return Guard([&] {
+            auto c = color ? Get<forge::Texture>(color) : nullptr;
+            auto d = depth ? Get<forge::Texture>(depth) : nullptr;
+            auto i = ids ? Get<forge::Texture>(ids) : nullptr;
+            Get<forge::Frame>(frame)->Dispatch(*Get<forge::ComputeProgram>(program), *Get<forge::RenderTarget>(target),
+                x,y,z,index,c.get(),d.get(),i.get(),Get<Buffer>(work),offset);
+        });
+    }
     int32_t bfForgeDispatchWithIds(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids)
     { return Guard([&] { auto c = color ? Get<forge::Texture>(color) : nullptr; auto d = depth ? Get<forge::Texture>(depth) : nullptr; auto i = ids ? Get<forge::Texture>(ids) : nullptr;
         Get<forge::Frame>(frame)->Dispatch(*Get<forge::ComputeProgram>(program),*Get<forge::RenderTarget>(target),x,y,z,index,c.get(),d.get(),i.get()); }); }

@@ -2,6 +2,11 @@ Shader "Forge Volume Geometry"
 {
     Properties
     {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
         Matrix4x4 ViewToBounds = Identity
         UInt VolumeShape = 0
         UInt VolumeId = 0
@@ -49,6 +54,11 @@ Shader "Forge Volume Geometry"
                 float worldUnitsPerViewDepth = length(mul((float3x3)RuneInverseView, viewRay));
                 float3 origin = mul(ViewToBounds, float4(0, 0, 0, 1)).xyz;
                 float3 direction = mul((float3x3)ViewToBounds, viewRay) / worldUnitsPerViewDepth;
+                if (VolumeRayProjection == 1u)
+                {
+                    direction = mul((float3x3)ViewToBounds, RuneGetVolumeRay(pixel).Direction);
+                    worldUnitsPerViewDepth = 1;
+                }
                 float farDistance = FarPlane * worldUnitsPerViewDepth;
                 float opaqueDistance = _RuneVolumeOpaqueDistance(pixel, VolumeDepthEncoding);
                 float limit = min(min(farDistance, MaximumDistance), opaqueDistance);

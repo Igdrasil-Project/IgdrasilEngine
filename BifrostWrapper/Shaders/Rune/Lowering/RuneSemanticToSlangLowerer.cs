@@ -135,6 +135,7 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         var code = stage.Code ?? string.Empty;
         if (compute)
         {
+            sourceBuilder.AppendLine("[[vk::binding(16, 0)]] RWStructuredBuffer<uint> RuneWork;");
             var execution = pass.Execution!;
             var target = definition.RenderTargets.Single(item => item.Name == execution.Target);
             var format = target.ColorFormats[checked((int)execution.OutputColorIndex)] switch

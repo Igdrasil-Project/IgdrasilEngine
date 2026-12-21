@@ -4,6 +4,20 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
 public sealed partial class ForgeRenderPipeline
 {
+    private readonly Dictionary<string,(ForgeComputeBuffer Buffer, uint? Offset)> _work = new(StringComparer.Ordinal);
+
+    /// <summary>Bind caller-owned RuneWork. A byte offset selects indirect dispatch from that buffer.</summary>
+    public void SetComputeBuffer(string passName, ForgeComputeBuffer buffer, uint? indirectOffset = null)
+    {
+        Check();
+        if (_executing || !_computePrograms.ContainsKey(passName)) throw new InvalidOperationException("Bind a compute pass before execution.");
+        buffer.CheckUsable();
+        if (buffer.Context != _context) throw new ArgumentException("Foreign compute buffer.", nameof(buffer));
+        if (indirectOffset is uint offset && (offset % 4 != 0 || offset / 4 + 3 > buffer.WordCount))
+            throw new ArgumentOutOfRangeException(nameof(indirectOffset));
+        _work[passName] = (buffer, indirectOffset);
+    }
+
     private static long _nextSchedulingId;
     internal long SchedulingId { get; } = Interlocked.Increment(ref _nextSchedulingId);
     /// <summary>Stable instance key for deterministic scheduling, independent of entity submission order.</summary>
@@ -26,13 +40,14 @@ public sealed partial class ForgeRenderPipeline
             var target = _targets[execution.Target];
             static uint Groups(uint size, uint threads) => checked((uint)(((ulong)size + threads - 1) / threads));
             BindAttachmentInputs(execution,_computePrograms[pass.Name!].Parameters);
-            frame.Dispatch(_computePrograms[pass.Name!],target,
+            _work.TryGetValue(pass.Name!, out var work);
+            frame.DispatchBound(_computePrograms[pass.Name!],target,
                 execution.DispatchAuto ? Groups(target.Options.Width,execution.ThreadsX) : execution.GroupsX,
                 execution.DispatchAuto ? Groups(target.Options.Height,execution.ThreadsY) : execution.GroupsY,
                 execution.DispatchAuto ? 1u : execution.GroupsZ,execution.OutputColorIndex,
                 execution.InputColor is null ? texture ?? _white! : _colors[(execution.InputColor,execution.InputColorIndex)],
                 execution.InputDepth is null ? null : _depths[execution.InputDepth],
-                execution.InputIds is null ? null : _colors[(execution.InputIds,execution.InputIdsIndex)]);
+                execution.InputIds is null ? null : _colors[(execution.InputIds,execution.InputIdsIndex)],work.Buffer,work.Offset);
             frame.LabelGpuPass(profileName ?? pass.Name!);
             return;
         }

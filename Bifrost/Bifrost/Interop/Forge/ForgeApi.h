@@ -86,6 +86,8 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetTexture(uint64_t material, uint64_t
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetDrawIdentity(uint64_t frame, uint32_t objectId, uint32_t materialId);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateInstanceBufferWithIds(uint64_t context, const void* instances, const uint32_t* ids, uint64_t count, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetIdTexture(uint64_t material, uint64_t texture);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateComputeBuffer(uint64_t context, uint32_t words, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDispatchBuffer(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids, uint64_t work, uint64_t offset);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDispatchWithIds(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeTextureColorFormat(uint64_t texture, uint32_t* format);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadRenderTargetColorUint32(uint64_t target, uint32_t index, uint8_t* destination, uint64_t length);

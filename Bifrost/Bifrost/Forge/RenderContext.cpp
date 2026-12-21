@@ -143,6 +143,22 @@ namespace bifrost::forge
         SamplerProperties sampler{}; sampler.maxLod = 0; state->sampler = &_state->device->CreateSampler(sampler);
         Texture result; result._state = std::move(state); return result;
     }
+    std::shared_ptr<Buffer> RenderContext::CreateComputeBuffer(size_t words)
+    {
+        _state->RequireDevice();
+        if (!words || words > _state->device->getParent()->getProperties().limits.maxStorageBufferRange / 4)
+            throw std::invalid_argument("Compute buffer exceeds storage range.");
+        BufferProperties p{};
+        p.size = words * 4;
+        p.usage = BufferUsage::Storage | BufferUsage::Indirect;
+        p.requiredMemory = MemoryProperty::DeviceLocal;
+        auto& buffer = _state->device->CreateBuffer(p);
+        return std::shared_ptr<Buffer>(&buffer, [owner = _state](Buffer* released)
+        {
+            try { owner->device->DestroyResource(*released); }
+            catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
+        });
+    }
     std::shared_ptr<Buffer> RenderContext::CreateStorageBuffer(const uint32_t* words, size_t count)
     {
         _state->RequireDevice();

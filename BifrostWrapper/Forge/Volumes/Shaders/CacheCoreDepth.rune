@@ -2,6 +2,11 @@ Shader "Forge/Volume/CacheCoreDepth"
 {
     Properties
     {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
         UInt DepthEncoding = 0
         Matrix4x4 OpaqueWorldToUnitSphere = Identity
         Vector4 CaptureSize = (1, 1, 0, 0)
@@ -20,6 +25,15 @@ Shader "Forge/Volume/CacheCoreDepth"
                 float4 projected = mul(RuneInverseProjection, float4(uv * 2 - 1, 0, 1));
                 float3 rayOrigin = RuneCameraPosition;
                 float3 rayDirection = normalize(mul((float3x3)RuneInverseView, projected.xyz / -projected.z));
+                if (VolumeRayProjection == 1u)
+                {
+                    float2 sphericalUV = (VolumeRayMapping.zw + position.xy * VolumeRayStride + .5 - .5 * VolumeRayStride) / VolumeRayMapping.xy;
+                    float phi = (sphericalUV.x - .5) * 6.28318530718;
+                    float y = 1 - 2 * sphericalUV.y;
+                    float r = sqrt(max(0, 1-y*y));
+                    rayOrigin = VolumeRayOrigin;
+                    rayDirection = float3(r*cos(phi), y, r*sin(phi));
+                }
                 float3 o = mul(OpaqueWorldToUnitSphere, float4(rayOrigin, 1)).xyz;
                 float3 d = mul((float3x3)OpaqueWorldToUnitSphere, rayDirection);
                 float a = dot(d, d), b = dot(o, d), c = dot(o, o) - 1;
@@ -27,6 +41,7 @@ Shader "Forge/Volume/CacheCoreDepth"
                 if (discriminant < 0 || a <= 0) discard;
                 float distance = (-b - sqrt(discriminant)) / a;
                 if (distance <= 0) discard;
+                if (VolumeRayProjection == 1u) { Output radial; radial.color = 0; radial.depth = distance / (1 + distance); return radial; }
                 float4 clip = mul(RuneProjection, mul(RuneView, float4(rayOrigin + rayDirection * distance, 1)));
                 if (clip.z < 0 || clip.z > clip.w) discard;
                 Output output;

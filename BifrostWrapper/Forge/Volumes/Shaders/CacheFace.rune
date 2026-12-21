@@ -32,7 +32,7 @@ Shader "Forge/Volume/CacheFace"
             {
                 float2 tile = float2(Face % 3, Face / 3);
                 float2 pixel = Region.xy + (position.xy * 0.5 + 0.5) * Region.zw;
-                float2 atlas = (tile + pixel / Resolution) / float2(3, 2);
+                float2 atlas = pixel / float2(2 * Resolution, Resolution);
                 return float4(atlas * 2 - 1, 0, 1);
             }
         """
@@ -49,7 +49,7 @@ Shader "Forge/Volume/CacheFace"
             Output main(float4 position : SV_Position)
             {
                 int2 tile = int2(Face % 3, Face / 3);
-                uint2 local = uint2(int2(position.xy) - tile * Resolution - int2(Region.xy));
+                uint2 local = uint2(int2(position.xy) - int2(Region.xy));
                 uint2 phase = uint2(Phase % CheckerboardSize, Phase / CheckerboardSize);
                 if (any(local % CheckerboardSize != phase)) discard;
                 int3 pixel = int3(local / CheckerboardSize, 0);

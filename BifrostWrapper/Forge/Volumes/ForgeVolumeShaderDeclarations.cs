@@ -40,6 +40,16 @@ internal static class ForgeVolumeShaderDeclarations
         RuneVolumeRay RuneGetVolumeRay(uint2 pixel)
         {
             RuneVolumeRay ray;
+            if (VolumeRayProjection == 1u)
+            {
+                float2 uv = (VolumeRayMapping.zw + float2(pixel) * VolumeRayStride + .5) / VolumeRayMapping.xy;
+                float phi = (uv.x - .5) * 6.28318530718;
+                float y = 1 - 2 * uv.y;
+                float r = sqrt(max(0, 1 - y*y));
+                ray.Origin = VolumeRayOrigin;
+                ray.Direction = float3(r*cos(phi), y, r*sin(phi));
+                return ray;
+            }
             ray.Origin = RuneCameraPosition;
             ray.Direction = normalize(mul((float3x3)RuneInverseView, _RuneVolumeViewRay(pixel)));
             return ray;
@@ -51,6 +61,7 @@ internal static class ForgeVolumeShaderDeclarations
         {
             float depth = RuneDepth.Load(int3(pixel, 0)).r;
             if (depth >= 1) return asfloat(0x7f800000u);
+            if (VolumeRayProjection == 1u) return depth / (1 - depth);
             float3 viewRay = _RuneVolumeViewRay(pixel);
             float viewDepth = encoding == 1
                 ? depth / (1 - depth)
