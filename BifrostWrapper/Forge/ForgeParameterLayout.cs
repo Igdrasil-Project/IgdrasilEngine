@@ -45,7 +45,7 @@ public sealed class ForgeParameterLayout
             if (!_entries.TryAdd(property.Name,(property,offset,slots == 0 ? texture++ : -1))) throw new ArgumentException($"Duplicate property '{property.Name}'.");
             offset += slots * 16;
         }
-        if (offset > 16384 || texture > 8) throw new ArgumentException("Forge supports at most 16 KiB of numeric properties and eight named textures.");
+        if (offset > 16384 || texture > 16) throw new ArgumentException("Forge supports at most 16 KiB of numeric properties and sixteen named textures.");
         ByteSize = offset; TextureCount = texture;
     }
     internal static void ValidateName(string name)

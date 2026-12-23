@@ -7,6 +7,7 @@ if(args.Length<2) {Console.Error.WriteLine("Rune.CLI check <file> [--syntax-only
 try
 {
     if(args[0]=="generate-grammar") {RuneGrammarGenerator.Write(args[1]);return 0;}
+    if (args[0] == "generate-graph") { RuneGraphGenerator.Generate(args); return 0; }
     if(args[0]!="check") return 2;
     var file=Path.GetFullPath(args[1]); var syntax=RuneEditorSnapshot.Create(new(new Uri(file).AbsoluteUri,File.ReadAllText(file)));
     var diagnostics=syntax.Diagnostics.ToList();

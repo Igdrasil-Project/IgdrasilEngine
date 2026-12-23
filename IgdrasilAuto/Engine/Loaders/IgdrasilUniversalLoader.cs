@@ -94,6 +94,7 @@ public static class IgdrasilUniversalLoader
     }
 
     private static readonly Dictionary<string, List<AssetRegistry.Item>> RequestedResources = [];
+    
     private static void BackgroundResourceLoader()
     {
         if (Igdrasil.AssetManager.RequestedAssets.Count > 0)
@@ -117,15 +118,21 @@ public static class IgdrasilUniversalLoader
                 {
                     _logger.Info($"Loading asset {item.AssetPath}...");
                     if (!bundle.TryDeserialize(item.Guid, out var obj)) continue;
-                    if (obj == null) continue;
-                    if (obj is IShaderDefinitionSource)
+                    switch (obj)
                     {
-                        lock (ShaderPublication)
-                            if (!Igdrasil.AssetManager.TryGetAsset<SpirVShaderDefinition>(item.AssetPath, out _))
-                                Igdrasil.AssetManager.LoadAsset(item.AssetPath, obj);
+                        case null:
+                            break;
+                        case IShaderDefinitionSource:
+                        {
+                            lock (ShaderPublication)
+                                if (!Igdrasil.AssetManager.TryGetAsset<SpirVShaderDefinition>(item.AssetPath, out _))
+                                    Igdrasil.AssetManager.LoadAsset(item.AssetPath, obj);
+                            break;
+                        }
+                        default:
+                            Igdrasil.AssetManager.LoadAsset(item.AssetPath, obj);
+                            break;
                     }
-                    else
-                        Igdrasil.AssetManager.LoadAsset(item.AssetPath, obj);
                 }
             }
         }

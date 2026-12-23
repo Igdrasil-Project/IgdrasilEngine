@@ -40,6 +40,28 @@ public sealed class ForgeRuneInstance : IDisposable
     }
 
     /// <summary>Sets a scalar, vector or matrix value by name.</summary>
+    public void Set(string name, object value)
+    {
+        var property = Find(name);
+        var parameters = _parameters!;
+        switch (value)
+        {
+            case bool item when property.Type == ShaderPropertyType.Bool: parameters.SetBool(name, item); break;
+            case int item when property.Type == ShaderPropertyType.Int: parameters.SetInt(name, item); break;
+            case uint item when property.Type == ShaderPropertyType.UInt: parameters.SetUInt(name, item); break;
+            case float item when property.Type == ShaderPropertyType.Float: parameters.SetFloat(name, item); break;
+            case FVector2 item when property.Type == ShaderPropertyType.Vector2: parameters.SetVector(name, item); break;
+            case FVector3 item when property.Type == ShaderPropertyType.Vector3: parameters.SetVector(name, item); break;
+            case FVector4 item when property.Type == ShaderPropertyType.Vector4: parameters.SetVector(name, item); break;
+            case FMatrix2x2 item when property.Type == ShaderPropertyType.Matrix2x2: parameters.SetMatrix(name, item); break;
+            case FMatrix3x3 item when property.Type == ShaderPropertyType.Matrix3x3: parameters.SetMatrix(name, item); break;
+            case FMatrix4x4 item when property.Type == ShaderPropertyType.Matrix4x4: parameters.SetMatrix(name, item); break;
+            default: throw TypeMismatch(property, value.GetType());
+        }
+
+        _pipeline.MarkInstanceDataDirty();
+    }
+    /// <summary>Sets a scalar, vector or matrix value by name.</summary>
     public void Set<T>(string name, T value) where T : struct
     {
         var property = Find(name);
