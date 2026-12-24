@@ -65,9 +65,37 @@ public sealed class ForgeParameterLayout
         if (entry.Texture < 0) throw new ArgumentException($"Property '{name}' is not a texture.");
         return entry;
     }
+    internal bool TryGetNumericProperty(string name, out ForgeNumericProperty property)
+    {
+        if (_entries.TryGetValue(name, out var entry) && entry.Texture < 0 && entry.Property.Type != ShaderPropertyType.StorageBuffer)
+        {
+            property = new ForgeNumericProperty(entry.Property.Name, entry.Property.Type, entry.Offset / 16);
+            return true;
+        }
+        property = default;
+        return false;
+    }
+    internal static string SlangTypeName(ShaderPropertyType type) => type switch
+    {
+        ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",
+        ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3", ShaderPropertyType.Vector4 => "float4",
+        ShaderPropertyType.Matrix2x2 => "float2x2", ShaderPropertyType.Matrix3x3 => "float3x3", _ => "float4x4"
+    };
+    internal static string ToSlangPropertyValue(ShaderPropertyType type, int slot)
+    {
+        var data = $"_RunePropertyData[{slot}]";
+        return type switch
+        {
+            ShaderPropertyType.Float => data + ".x", ShaderPropertyType.Int => $"asint({data}.x)", ShaderPropertyType.UInt => $"asuint({data}.x)", ShaderPropertyType.Bool => $"(asuint({data}.x) != 0)",
+            ShaderPropertyType.Vector2 => data + ".xy", ShaderPropertyType.Vector3 => data + ".xyz", ShaderPropertyType.Vector4 => data,
+            _ => SlangTypeName(type) + "(" + string.Join(",", Enumerable.Range(slot, type == ShaderPropertyType.Matrix2x2 ? 2 : type == ShaderPropertyType.Matrix3x3 ? 3 : 4)
+                .Select(index => $"_RunePropertyData[{index}]" + (type == ShaderPropertyType.Matrix2x2 ? ".xy" : type == ShaderPropertyType.Matrix3x3 ? ".xyz" : ""))) + ")"
+        };
+    }
     /// <summary>Validates Forge aliases against the same declarations emitted by runtime lowering, without initializing graphics.</summary>
     public void ValidateBindings(IReadOnlyList<ShaderBindingDefinition> bindings) => _=ToSlang(bindings);
-    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings)
+    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings) => ToSlang(bindings, null);
+    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings, IReadOnlySet<string>? materializedProperties)
     {
         var builder = new StringBuilder();
         if (ByteSize != 0) builder.AppendLine($"[[vk::binding(3, 0)]] cbuffer RuneMaterialParameters {{ float4 _RunePropertyData[{ByteSize / 16}]; }};");
@@ -92,20 +120,10 @@ public sealed class ForgeParameterLayout
                 builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {format}{sampler} {property.Name};");
                 continue;
             }
-            var type = property.Type switch
-            {
-                ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",
-                ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3", ShaderPropertyType.Vector4 => "float4",
-                ShaderPropertyType.Matrix2x2 => "float2x2", ShaderPropertyType.Matrix3x3 => "float3x3", _ => "float4x4"
-            };
-            var data = $"_RunePropertyData[{slot}]";
-            var value = property.Type switch
-            {
-                ShaderPropertyType.Float => data + ".x", ShaderPropertyType.Int => $"asint({data}.x)", ShaderPropertyType.UInt => $"asuint({data}.x)", ShaderPropertyType.Bool => $"(asuint({data}.x) != 0)",
-                ShaderPropertyType.Vector2 => data + ".xy", ShaderPropertyType.Vector3 => data + ".xyz", ShaderPropertyType.Vector4 => data,
-                _ => type + "(" + string.Join(",",Enumerable.Range(slot,property.Type == ShaderPropertyType.Matrix2x2 ? 2 : property.Type == ShaderPropertyType.Matrix3x3 ? 3 : 4)
-                    .Select(index => $"_RunePropertyData[{index}]" + (property.Type == ShaderPropertyType.Matrix2x2 ? ".xy" : property.Type == ShaderPropertyType.Matrix3x3 ? ".xyz" : ""))) + ")"
-            };
+            if (materializedProperties is not null && !materializedProperties.Contains(property.Name))
+                continue;
+            var type = SlangTypeName(property.Type);
+            var value = ToSlangPropertyValue(property.Type, slot);
             builder.AppendLine($"static {type} {property.Name} = {value};");
         }
         var symbols = new HashSet<string>(_entries.Keys,StringComparer.Ordinal);

@@ -104,6 +104,39 @@ internal sealed class ForgeRuneInstanceLayout
         code.AppendLine("    return true;");
         code.AppendLine("}");
         code.AppendLine("InstanceProperties GetInstanceProperties(uint index) { InstanceProperties result; TryGetInstanceProperties(index, result); return result; }");
+        code.AppendLine("bool _RuneInstanceValid(uint index) {");
+        code.AppendLine("    uint count, stride; InstanceData.GetDimensions(count, stride);");
+        code.AppendLine($"    if ((index & 3u) != 0u || index >= count || count - index < {WordCount}u) return false;");
+        code.AppendLine($"    return InstanceData[index] == {RecordMagic}u && InstanceData[index + 1u] == {Schema.Tag}u && InstanceData[index + 2u] == {WordCount}u;");
+        code.AppendLine("}");
+        code.AppendLine($"uint _RuneInstanceWord(uint index, uint wordOffset) {{ if (!_RuneInstanceValid(index)) return 0u; return InstanceData[index + {HeaderWords}u + wordOffset]; }}");
+        foreach (var dimension in new[] { 2, 3, 4 })
+        {
+            var components = string.Join(", ", Enumerable.Range(0, dimension).Select(column =>
+                column == 0 ? "asfloat(InstanceData[word])" : $"asfloat(InstanceData[word + {column}u])"));
+            code.AppendLine($"float{dimension} _RuneInstanceRow{dimension}(uint index, uint wordOffset, uint row) {{");
+            code.AppendLine($"    if (!_RuneInstanceValid(index) || row >= {dimension}u) return float{dimension}(0);");
+            code.AppendLine($"    uint word = index + {HeaderWords}u + wordOffset + row * 4u;");
+            code.AppendLine($"    return float{dimension}({components});");
+            code.AppendLine("}");
+            code.AppendLine($"float{dimension} _RuneInstanceFloat{dimension}(uint index, uint wordOffset) {{ return _RuneInstanceRow{dimension}(index, wordOffset, 0u); }}");
+            var zeroRows = string.Join(", ", Enumerable.Repeat($"float{dimension}(0)", dimension));
+            var rows = new List<string>();
+            for (var row = 0; row < dimension; row++)
+            {
+                var rowComponents = string.Join(", ", Enumerable.Range(0, dimension).Select(column =>
+                {
+                    var offset = row * 4 + column;
+                    return offset == 0 ? "asfloat(InstanceData[word])" : $"asfloat(InstanceData[word + {offset}u])";
+                }));
+                rows.Add($"float{dimension}({rowComponents})");
+            }
+            code.AppendLine($"float{dimension}x{dimension} _RuneInstanceMatrix{dimension}(uint index, uint wordOffset) {{");
+            code.AppendLine($"    if (!_RuneInstanceValid(index)) return float{dimension}x{dimension}({zeroRows});");
+            code.AppendLine($"    uint word = index + {HeaderWords}u + wordOffset;");
+            code.AppendLine($"    return float{dimension}x{dimension}({string.Join(", ", rows)});");
+            code.AppendLine("}");
+        }
     }
 
     private static (string Type, int Columns, int Rows) SlangShape(ShaderPropertyType type) => type switch

@@ -10,6 +10,9 @@ internal static class FreeTypeNativeLibrary
     {
         try
         {
+            // SharpFont registers its own resolver from its static constructors and throws when one
+            // is already registered, so let it initialize first and keep ours only as a fallback.
+            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(FT).TypeHandle);
             NativeLibrary.SetDllImportResolver(typeof(Library).Assembly, Resolve);
         }
         catch (InvalidOperationException)
