@@ -7,6 +7,11 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 /// <summary>Deterministic material schema: 16-byte numeric slots and up to eight named sampled textures.</summary>
 public sealed class ForgeParameterLayout
 {
+    /// <summary>Maximum number of sampled textures supported by a parameter layout.</summary>
+    internal const int MaxTextureCount = 8;
+
+    /// <summary>Base binding index from which sampled texture bindings are assigned.</summary>
+    internal const int TextureBindingBase = 4;
     /// <summary>Gets the numeric layout shape for a supported shader property type.</summary>
     /// <param name="type">Shader property type to describe.</param>
     /// <returns>The number of columns, number of rows, and byte stride between matrix rows.</returns>
@@ -137,11 +142,11 @@ public sealed class ForgeParameterLayout
         ByteSize = allocator.ByteSize;
         TextureCount = texture;
 
-        if (ByteSize > 16384 || TextureCount > 8)
+        if (ByteSize > 16384 || TextureCount > MaxTextureCount)
         {
             throw new ArgumentException(
                 "Forge supports at most 16 KiB of numeric " +
-                "properties and eight named textures.");
+                $"properties and {MaxTextureCount} named textures.");
         }
     }
 
@@ -234,7 +239,7 @@ public sealed class ForgeParameterLayout
                 var format = property.Type == ShaderPropertyType.UIntTexture2D
                     ? "[vk::image_format(\"unknown\")] "
                     : "";
-                builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {format}{sampler} {property.Name};");
+                builder.AppendLine($"[[vk::binding({TextureBindingBase + entry.Texture}, 0)]] {format}{sampler} {property.Name};");
                 continue;
             }
 
