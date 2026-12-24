@@ -565,7 +565,7 @@ internal sealed class RuneInstancePropertyRewriter
         expression = string.Empty;
         var prefix = candidate.Qualifier;
         var index = source[candidate.IndexStartChar..candidate.IndexEndChar].Trim();
-        var wordOffset = $"{property.Slot * 4}u";
+        var wordOffset = $"{property.Offset / sizeof(uint)}u";
         string Helper(string name) => $"{prefix}_RuneInstance{name}";
 
         if (property.IsScalar)

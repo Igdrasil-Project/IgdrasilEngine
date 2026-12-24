@@ -190,23 +190,23 @@ internal sealed class RuneForgePropertyRewriter
         {
             if (operations.Count == 0)
             {
-                expression = ForgeParameterLayout.ToSlangPropertyValue(property.Type, property.Slot);
+                expression = ForgeParameterLayout.ToSlangPropertyValue(property);
                 return true;
             }
             if (property.Type == ShaderPropertyType.Float && operations.Count == 1 && !operations[0].IsIndex &&
                 RuneSlangSyntax.TryNormalizeSwizzle(operations[0].Member, 1, out var scalarSwizzle) && scalarSwizzle == "x")
             {
-                expression = ForgeParameterLayout.ToSlangPropertyValue(property.Type, property.Slot);
+                expression = ForgeParameterLayout.ToSlangPropertyValue(property);
                 return true;
             }
             return false;
         }
         if (property.IsVector)
         {
-            var slotData = $"_RunePropertyData[{property.Slot}]";
+            var slotData = $"({property.SlangRow(0)})";
             if (operations.Count == 0)
             {
-                expression = ForgeParameterLayout.ToSlangPropertyValue(property.Type, property.Slot);
+                expression = ForgeParameterLayout.ToSlangPropertyValue(property);
                 return true;
             }
             var current = slotData;
@@ -231,9 +231,7 @@ internal sealed class RuneForgePropertyRewriter
                 else
                 {
                     if (!TryRewriteIndex(operation, source, state, out var indexText)) return false;
-                    if (operationIndex == 0 && width == 4) current = $"{slotData}[{indexText}]";
-                    else if (operationIndex == 0)
-                        current = width == 3 ? $"({slotData}.xyz)[{indexText}]" : $"({slotData}.xy)[{indexText}]";
+                    if (operationIndex == 0) current = property.SlangDynamicComponent(indexText);
                     else current = $"({current})[{indexText}]";
                 }
                 width = 1;
@@ -246,30 +244,25 @@ internal sealed class RuneForgePropertyRewriter
         var dimension = property.MatrixSize;
         if (operations.Count == 0)
         {
-            expression = ForgeParameterLayout.ToSlangPropertyValue(property.Type, property.Slot);
+            expression = ForgeParameterLayout.ToSlangPropertyValue(property);
             return true;
         }
         if (!operations[0].IsIndex) return false;
-        string slotExpression;
+        string rawRow;
         if (TryGetConstantIndex(operations[0], source, out var row))
         {
             if (row >= dimension) return false;
-            slotExpression = (property.Slot + row).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            rawRow = property.SlangRow(row);
         }
         else
         {
             if (!TryRewriteIndex(operations[0], source, state, out var rowText)) return false;
-            slotExpression = property.Slot == 0 ? rowText : $"{property.Slot} + ({rowText})";
+            rawRow = property.SlangDynamicRow(rowText);
         }
-        var rawRow = $"_RunePropertyData[{slotExpression}]";
+        rawRow = $"({rawRow})";
         if (operations.Count == 1)
         {
-            expression = dimension switch
-            {
-                4 => rawRow,
-                3 => rawRow + ".xyz",
-                _ => rawRow + ".xy"
-            };
+            expression = rawRow;
             return true;
         }
         if (operations.Count != 2) return false;
@@ -287,12 +280,7 @@ internal sealed class RuneForgePropertyRewriter
             return true;
         }
         if (!TryRewriteIndex(second, source, state, out var columnText)) return false;
-        expression = dimension switch
-        {
-            4 => $"{rawRow}[{columnText}]",
-            3 => $"({rawRow}.xyz)[{columnText}]",
-            _ => $"({rawRow}.xy)[{columnText}]"
-        };
+        expression = $"{rawRow}[{columnText}]";
         return true;
     }
 
