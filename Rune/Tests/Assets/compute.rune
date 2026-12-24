@@ -1,0 +1,89 @@
+Shader "MixedComputePipeline"
+{
+    RenderTarget "Base"
+    {
+        ColorFormats Rgba8
+        DepthFormat None
+        Storage On
+    }
+    RenderTarget "Intermediate"
+    {
+        ColorFormats Rgba8 Rgba8
+        DepthFormat None
+        Storage On
+    }
+    RenderTarget "Raster"
+    {
+        ColorFormats Rgba8
+        DepthFormat Depth32FloatStencil8
+    }
+    Pass "Generate"
+    {
+        Target "Base"
+        Draw Compute
+        Threads 8 8 1
+        Dispatch Auto
+        Compute = """
+        void main(uint3 id : SV_DispatchThreadID)
+        {
+            float2 uv = (float2(id.xy)+0.5)/float2(RuneOutputSize());
+            RuneStore(id.xy,float4(uv * RuneSampleColor(uv).r,0.25,1));
+        }
+        """
+    }
+    Pass "Rasterize"
+    {
+        Target "Raster"
+        Draw Fullscreen
+        ClearDepth 0.5
+        InputColor "Base"
+        DepthTest Off
+        DepthWrite Off
+        Fragment = """
+        float4 main(float2 uv : TEXCOORD0) : SV_Target { return RuneSampleColor(uv); }
+        """
+    }
+    Pass "Copy"
+    {
+        Target "Intermediate"
+        OutputColor 1
+        InputColor "Raster"
+        InputDepth "Raster"
+        Threads 4 4 1
+        Dispatch 32 32 1
+        Compute = """
+        [numthreads(4,4,1)]
+        void main(uint3 id : SV_DispatchThreadID)
+        {
+            float2 uv = (float2(id.xy)+0.5)/float2(RuneOutputSize());
+            float4 color = RuneSampleColor(uv);
+            RuneStore(id.xy,float4(color.rgb * (2 * RuneSampleDepth(uv)),color.a));
+        }
+        """
+    }
+    Pass "CopyBack"
+    {
+        Target "Base"
+        Draw Compute
+        InputColor "Intermediate" 1
+        Dispatch Auto
+        Compute = """
+        void main(uint3 id : SV_DispatchThreadID)
+        {
+            float2 uv = (float2(id.xy)+0.5)/float2(RuneOutputSize());
+            RuneStore(id.xy,RuneSampleColor(uv));
+        }
+        """
+    }
+    Pass "Display"
+    {
+        Target Window
+        Draw Fullscreen
+        InputColor "Base"
+        DepthTest Off
+        DepthWrite Off
+        Fragment = """
+        float4 main(float2 uv : TEXCOORD0) : SV_Target { return RuneSampleColor(uv); }
+        """
+    }
+}

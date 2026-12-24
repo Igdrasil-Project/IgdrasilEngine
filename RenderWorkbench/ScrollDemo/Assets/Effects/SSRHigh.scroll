@@ -1,0 +1,9 @@
+# Diagnostic preset only: the sample effect does not implement an SSR solver.
+version: 1
+name: SSRHigh
+type: Pipeline
+shader: Shaders/DiagnosticEffect
+parameters:
+  SolverType: Hybrid
+  MaxSteps: 128
+  Factor: 0.75

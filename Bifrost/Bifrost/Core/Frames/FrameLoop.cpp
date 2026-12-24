@@ -147,6 +147,12 @@ namespace bifrost
         }
         catch (...) { _hasActive = false; _faulted = true; throw; }
     }
+    bool FrameLoop::IsSlotComplete(uint32_t slot) const
+    {
+        if (_released) throw std::logic_error("Frame loop is released.");
+        const auto& resource = _slots.at(slot);
+        return !resource.submitted || resource.completed->IsSignaled();
+    }
     FrameStatus FrameLoop::EndFrame(const FrameContext& frame)
     {
         CheckFrame(frame);

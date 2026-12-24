@@ -26,7 +26,7 @@ namespace bifrost::forge::detail
         ImageLayout ReadLayout(const TextureState& texture)
         { return texture.aspect == ImageAspect::Depth ? ImageLayout::DepthStencilReadOnlyOptimal : ImageLayout::ShaderReadOnlyOptimal; }
     }
-    void WindowState::Record(const RenderView& view, const std::vector<DrawRequest>& draws, const std::vector<PassRequest>& requested)
+    void WindowState::Record(const RenderView& view, const std::vector<DrawRequest>& draws, const std::vector<PassRequest>& requested, const std::shared_ptr<const SceneLightingData>& lighting)
     {
         auto& device = *owner->device; auto& command = *current.commands; auto& slot = slots.at(current.slot);
         if (generation != current.generation || width != current.width || height != current.height)
@@ -42,9 +42,9 @@ namespace bifrost::forge::detail
             generation = current.generation; width = current.width; height = current.height;
         }
         auto passes = requested;
-        if (passes.empty()) passes.push_back({nullptr,view,{},0,draws.size()});
+        if (passes.empty()) { passes.push_back({nullptr,view,{},0,draws.size()}); passes.back().lighting = lighting; }
         if (std::none_of(passes.begin(), passes.end(), [](const PassRequest& pass) { return !pass.target; }))
-            passes.push_back({nullptr,view,{},draws.size(),0});
+        { passes.push_back({nullptr,view,{},draws.size(),0}); passes.back().gpuName = "Present"; }
         // Keep the slot count stable across rendering instances in this command buffer.
         // Null views/Undefined formats leave extra slots unused; shrinking the array
         // after MRT crashes some Intel drivers even when the Vulkan usage is valid.
@@ -74,8 +74,9 @@ namespace bifrost::forge::detail
                 pass.compute->ValidateDispatch(pass.groupsX,pass.groupsY,pass.groupsZ);
                 auto sampledInputs = std::vector<std::shared_ptr<TextureState>>(pass.textureParameters.begin(),pass.textureParameters.end());
                 sampledInputs.push_back(pass.inputIds); sampledInputs.push_back(pass.inputColor); sampledInputs.push_back(pass.inputDepth);
-                for (const auto& sampled : sampledInputs)
+                for (const auto& sampledView : sampledInputs)
                 {
+                    auto sampled = TextureState::Source(sampledView);
                     if (!sampled) continue;
                     if (sampled == output) throw std::logic_error("Compute cannot sample its own output attachment.");
                     if (!isValid(sampled)) throw std::logic_error("Compute input must be stored before sampling.");
@@ -86,8 +87,8 @@ namespace bifrost::forge::detail
             const auto depthFormat = target ? target->description.depthFormat : slot.depth->getProperties().format;
             const auto checkLoad = [](AttachmentLoadOperation load, bool available)
             { if (load == AttachmentLoadOperation::Load && !available) throw std::logic_error("Cannot Load an attachment before it has stored contents."); };
-            if (target) { for (const auto& color : target->colors) checkLoad(pass.options.colorLoad,isValid(color)); }
-            else checkLoad(pass.options.colorLoad,windowColorValid);
+            if (target) { for (size_t i = 0; i < target->colors.size(); ++i) checkLoad(pass.options.ColorLoad(i),isValid(target->colors[i])); }
+            else checkLoad(pass.options.ColorLoad(0),windowColorValid);
             if (depthFormat != Format::Undefined) checkLoad(pass.options.depthLoad, target ? isValid(target->depth) : windowDepthValid);
             if (HasStencil(depthFormat))
             {
@@ -99,8 +100,9 @@ namespace bifrost::forge::detail
                 const auto& draw = draws.at(i);
                 auto sampledInputs = std::vector<std::shared_ptr<TextureState>>(draw.textureParameters.begin(),draw.textureParameters.end());
                 sampledInputs.push_back(draw.idTexture); sampledInputs.push_back(draw.texture); sampledInputs.push_back(draw.depthTexture);
-                for (const auto& sampled : sampledInputs)
+                for (const auto& sampledView : sampledInputs)
                 {
+                    auto sampled = TextureState::Source(sampledView);
                     if (!sampled) continue;
                     if (target && (std::find(target->colors.begin(),target->colors.end(),sampled) != target->colors.end() || sampled == target->depth))
                         throw std::logic_error("A render pass cannot sample one of its own attachments. Use a separate target or ping-pong passes.");
@@ -110,28 +112,30 @@ namespace bifrost::forge::detail
             }
             if (target)
             {
-                for (const auto& color : target->colors) valid[color.get()] = pass.options.colorStore == AttachmentStoreOperation::Store;
+                for (size_t i = 0; i < target->colors.size(); ++i) valid[target->colors[i].get()] = pass.options.ColorStore(i) == AttachmentStoreOperation::Store;
                 if (target->depth) valid[target->depth.get()] = pass.options.depthStore == AttachmentStoreOperation::Store;
                 stencilValid[target.get()] = pass.options.stencilStore == AttachmentStoreOperation::Store;
             }
             else
             {
-                windowColorValid = pass.options.colorStore == AttachmentStoreOperation::Store;
+                windowColorValid = pass.options.ColorStore(0) == AttachmentStoreOperation::Store;
                 windowDepthValid = pass.options.depthStore == AttachmentStoreOperation::Store;
                 windowStencilValid = pass.options.stencilStore == AttachmentStoreOperation::Store;
             }
         }
+        BeginGpuCapture(passes);
+        const auto sceneSets = PrepareSceneBindings(passes,draws);
         PrepareComputeDescriptors(slot,std::count_if(passes.begin(),passes.end(),[](const PassRequest& pass) { return bool(pass.compute); }));
         if (!draws.empty() && (!slot.pool || slot.capacity < draws.size()))
         {
             if (slot.pool) device.DestroyResource(*slot.pool);
             slot.sets.clear(); slot.descriptorTextures.clear(); slot.descriptorDepthTextures.clear(); slot.descriptorIdTextures.clear();
             slot.descriptorParameterTextures.clear(); slot.descriptorParameters.clear();
-            slot.descriptorParameterSizes.clear();
+            slot.descriptorParameterSizes.clear(); slot.descriptorStorage.clear();
             slot.pool = nullptr; slot.capacity = 1;
             while (slot.capacity < draws.size()) slot.capacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.capacity;
-            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,11 * slot.capacity}};
+            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,11 * slot.capacity}, {DescriptorType::StorageBuffer,slot.capacity}};
             slot.pool = &device.CreateDescriptorPool(p); slot.sets.reserve(slot.capacity);
         }
         slot.descriptorTextures.resize((std::max)(slot.descriptorTextures.size(), draws.size()));
@@ -139,6 +143,7 @@ namespace bifrost::forge::detail
         slot.descriptorIdTextures.resize((std::max)(slot.descriptorIdTextures.size(),draws.size()));
         slot.descriptorParameterTextures.resize((std::max)(slot.descriptorParameterTextures.size(),draws.size()));
         slot.descriptorParameters.resize((std::max)(slot.descriptorParameters.size(),draws.size()),nullptr);
+        slot.descriptorStorage.resize((std::max)(slot.descriptorStorage.size(),draws.size()));
         slot.descriptorParameterSizes.resize((std::max)(slot.descriptorParameterSizes.size(),draws.size()),0);
         while (slot.sets.size() < draws.size()) slot.sets.push_back(&slot.pool->Allocate(*owner->bindings));
         slot.uniforms.reserve(draws.size()); slot.mappedUniforms.reserve(draws.size());
@@ -158,7 +163,8 @@ namespace bifrost::forge::detail
             if (pass.compute) continue;
             const auto w = pass.target ? pass.target->description.width : current.width;
             const auto h = pass.target ? pass.target->description.height : current.height;
-            const auto camera = CameraUniforms::From(pass.view,w,h);
+            auto camera = CameraUniforms::From(pass.view,w,h);
+            camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
             for (size_t i = pass.first; i < pass.first + pass.count; ++i)
             {
                 FrameUniforms data{draws[i].transform,pass.view.view,camera.projection,draws[i].color,draws[i].uvTransform,draws[i].identity,camera};
@@ -166,7 +172,7 @@ namespace bifrost::forge::detail
                 auto depthSample = draws[i].depthTexture ? draws[i].depthTexture : draws[i].texture;
                 auto& parameters = PrepareParameters(slot.parameters,i,draws[i].parameters);
                 auto idSample = draws[i].idTexture ? draws[i].idTexture : draws[i].material->fallback;
-                bool changed = slot.descriptorIdTextures[i].lock() != idSample || slot.descriptorTextures[i].lock() != draws[i].texture || slot.descriptorDepthTextures[i].lock() != depthSample || slot.descriptorParameters[i] != &parameters || slot.descriptorParameterSizes[i] != parameters.getProperties().size;
+                bool changed = slot.descriptorStorage[i].owner_before(draws[i].storage) || draws[i].storage.owner_before(slot.descriptorStorage[i]) || slot.descriptorIdTextures[i].lock() != idSample || slot.descriptorTextures[i].lock() != draws[i].texture || slot.descriptorDepthTextures[i].lock() != depthSample || slot.descriptorParameters[i] != &parameters || slot.descriptorParameterSizes[i] != parameters.getProperties().size;
                 for (uint32_t t = 0; t < 8; ++t)
                     changed = changed || slot.descriptorParameterTextures[i][t].lock() != (draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback);
                 if (changed)
@@ -180,7 +186,9 @@ namespace bifrost::forge::detail
                     DescriptorWrite identity = uniform; identity.binding = 12;
                     DescriptorWrite ids{}; ids.binding = 13; ids.images = {{idSample->sampler,idSample->view,ReadLayout(*idSample)}};
                     DescriptorWrite cameraBinding = uniform; cameraBinding.binding = 14;
-                    std::vector<DescriptorWrite> writes{uniform,color,depth,values,identity,ids,cameraBinding};
+                    auto* storage = draws[i].storage ? draws[i].storage.get() : owner->defaultStorage;
+                    DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
+                    std::vector<DescriptorWrite> writes{uniform,color,depth,values,identity,ids,cameraBinding,dataBuffer};
                     for (uint32_t t = 0; t < 8; ++t)
                     {
                         auto texture = draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback;
@@ -191,6 +199,7 @@ namespace bifrost::forge::detail
                     slot.descriptorIdTextures[i] = idSample;
                     slot.descriptorParameters[i] = &parameters;
                     slot.descriptorParameterSizes[i] = parameters.getProperties().size;
+                    slot.descriptorStorage[i] = draws[i].storage;
                 }
                 BufferMemoryBarrier barrier{}; barrier.buffer = slot.uniforms[i]; barrier.size = sizeof(data);
                 barrier.sourceAccess = AccessFlags::HostWrite; barrier.destinationAccess = AccessFlags::UniformRead; host.bufferBarriers.push_back(barrier);
@@ -198,10 +207,19 @@ namespace bifrost::forge::detail
             }
         }
         if (!draws.empty()) command.PipelineBarrier(host);
-        bool windowUsed = false; size_t computeIndex = 0;
+        bool windowUsed = false; size_t computeIndex = 0; uint32_t timingIndex = 0;
+        size_t scenePassIndex = 0;
         for (const auto& pass : passes)
         {
-            if (pass.compute) { RecordCompute(pass,slot,computeIndex++,initialized); continue; }
+            auto* scene = sceneSets[scenePassIndex++];
+            if (slot.gpu.recorded) GpuTimestamp(timingIndex,false);
+            if (pass.compute)
+            {
+                RecordCompute(pass,slot,computeIndex++,initialized,scene);
+                if (slot.gpu.recorded) GpuTimestamp(timingIndex++,true);
+                continue;
+            }
+            size_t section = 0;
             const auto target = pass.target;
             const auto w = target ? target->description.width : current.width;
             const auto h = target ? target->description.height : current.height;
@@ -256,8 +274,13 @@ namespace bifrost::forge::detail
             {
                 if (colorFormats[i] == Format::Undefined) { rendering.colors.push_back({}); continue; }
                 RenderingAttachment color{}; color.view = target ? (samples > 1 ? target->multisampleColors[i]->view : target->colors[i]->view) : current.view;
-                color.clearColor.float32 = pass.view.clearColor; color.load = pass.options.colorLoad; color.store = pass.options.colorStore;
-                if (IsUnsignedColor(colorFormats[i])) color.clearColor.type = ClearColorType::Uint;
+                color.clearColor.float32 = pass.options.colors.empty() ? pass.view.clearColor : pass.options.colors[i].clear;
+                color.load = pass.options.ColorLoad(i); color.store = pass.options.ColorStore(i);
+                if (IsUnsignedColor(colorFormats[i]))
+                {
+                    color.clearColor.type = ClearColorType::Uint;
+                    color.clearColor.uint32 = pass.options.colors.empty() ? std::array<uint32_t,4>{} : pass.options.colors[i].clearUint;
+                }
                 if (samples > 1) { color.resolveMode = IsUnsignedColor(colorFormats[i]) ? 1u : 2u; color.resolveView = target->colors[i]->view; }
                 rendering.colors.push_back(color);
             }
@@ -267,6 +290,11 @@ namespace bifrost::forge::detail
             GraphicsPipeline* boundPipeline = nullptr; const MeshState* boundMesh = nullptr; const InstanceBufferState* boundInstances = nullptr;
             for (size_t i = pass.first; i < pass.first + pass.count; ++i)
             {
+                while (slot.gpu.recorded && section+1 < pass.gpuSections.size() &&
+                    i >= pass.gpuSections[section].first+pass.gpuSections[section].count)
+                {
+                    GpuTimestamp(timingIndex++,true); ++section; GpuTimestamp(timingIndex,false);
+                }
                 auto& pipeline = draws[i].material->Pipeline(colorFormats, depthFormat,samples);
                 if (boundPipeline != &pipeline) { command.BindPipeline(pipeline); boundPipeline = &pipeline; }
                 if (boundMesh != draws[i].mesh.get() || boundInstances != draws[i].instances.get())
@@ -276,7 +304,10 @@ namespace bifrost::forge::detail
                     command.BindVertexBuffers(0,buffers,offsets); command.BindIndexBuffer(*draws[i].mesh->indices,draws[i].mesh->indexOffset,IndexType::Uint32);
                     boundMesh = draws[i].mesh.get(); boundInstances = draws[i].instances.get();
                 }
-                command.BindDescriptorSets(PipelineBindPoint::Graphics,*owner->layout,0,{slot.sets[i]});
+                const auto usesScene = draws[i].material->program->usesSceneResources;
+                auto& layout = usesScene ? *owner->sceneLayout : *owner->layout;
+                command.BindDescriptorSets(PipelineBindPoint::Graphics,layout,0,{slot.sets[i]});
+                if (usesScene) command.BindDescriptorSets(PipelineBindPoint::Graphics,layout,1,{scene});
                 command.DrawIndexed(draws[i].mesh->indexCount,draws[i].instanceCount ? draws[i].instanceCount : (draws[i].instances ? draws[i].instances->count : 1));
             }
             command.EndRendering();
@@ -301,10 +332,17 @@ namespace bifrost::forge::detail
                 if (target->multisampleDepth) initialized[target->multisampleDepth.get()] = true;
             }
             else windowUsed = true;
+            if (slot.gpu.recorded)
+                for (; section < pass.gpuSections.size(); ++section)
+                {
+                    GpuTimestamp(timingIndex++,true);
+                    if (section+1 < pass.gpuSections.size()) GpuTimestamp(timingIndex,false);
+                }
         }
         ImageMemoryBarrier present{}; present.image = current.image; present.oldLayout = ImageLayout::ColorAttachmentOptimal; present.newLayout = ImageLayout::PresentSource;
         present.sourceAccess = AccessFlags::ColorAttachmentWrite;
         PipelineBarrierInfo end{}; end.sourceStages = PipelineStage::ColorAttachmentOutput; end.destinationStages = PipelineStage::BottomOfPipe; end.imageBarriers = {present}; command.PipelineBarrier(end);
+        EndGpuCapture();
     }
     void WindowState::CommitPasses(const std::vector<PassRequest>& passes)
     {
@@ -321,7 +359,7 @@ namespace bifrost::forge::detail
                 slot.stencilContentValid = pass.options.stencilStore == AttachmentStoreOperation::Store;
                 windowPass = true; continue;
             }
-            for (const auto& color : pass.target->colors) { color->initialized = true; color->contentValid = pass.options.colorStore == AttachmentStoreOperation::Store; }
+            for (size_t i = 0; i < pass.target->colors.size(); ++i) { auto& color = pass.target->colors[i]; color->initialized = true; color->contentValid = pass.options.ColorStore(i) == AttachmentStoreOperation::Store; }
             for (const auto& color : pass.target->multisampleColors) color->initialized = true;
             if (pass.target->multisampleDepth) pass.target->multisampleDepth->initialized = true;
             if (pass.target->depth) { pass.target->depth->initialized = true; pass.target->depth->contentValid = pass.options.depthStore == AttachmentStoreOperation::Store; }

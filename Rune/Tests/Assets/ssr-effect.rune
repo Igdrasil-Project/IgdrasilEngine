@@ -1,0 +1,163 @@
+Shader "Effects/SSR"
+{
+    Properties
+    {
+        Texture2D OriginalSceneColor = "white"
+
+        Float MaxReflectionDistance = 50
+        Float IdealExitPrecision = 0.01
+        Float OkExitPrecision = 0.1
+        Float AnnihilationMargin = 0.1
+        Float AnnihilationFactor = 2
+        Float DiscontinuityFactor = 2
+        Float MaxStepSize = 10
+        Int Steps = 64
+        Int SolverType = 2
+        Bool Debug = false
+        Bool SoftMix = true
+
+        Float HybridMix = 0.75
+    }
+
+    RenderTarget "Scene"
+    {
+        External On
+        Size Viewport
+        Scale 1
+        ColorFormats Rgba8
+        DepthFormat Depth32FloatStencil8
+        Samples 1
+    }
+
+    RenderTarget "Previous"
+    {
+        External On
+        ColorFormats Rgba8
+        DepthFormat None
+    }
+
+    RenderTarget "Output"
+    {
+        External On
+        ColorFormats Rgba8
+        DepthFormat None
+    }
+
+    Pass "SSR"
+    {
+        Order 1
+        Scope Scene
+        Draw Fullscreen
+        Target "Output"
+
+        InputColor "Previous"
+        InputDepth "Scene"
+
+        DepthTest Off
+        DepthWrite Off
+        
+        Fragment = """
+            float3 ReconstructPosition(float2 uv, float depth)
+            {
+                float4 clip = float4(uv * 2.0 - 1.0, depth, 1.0);
+                
+                float4 position = mul(RuneInverseProjection, clip);
+            
+                return position.xyz / position.w;
+            }
+            
+            float2 ReconstructUV(float3 position)
+            {
+                float4 clip = mul(RuneProjection, float4(position, 1.0));
+                return clip.xy / clip.w * 0.5 + 0.5;
+            }
+            
+            float4 main(float2 uv : TEXCOORD0) : SV_Target {
+                float depth = RuneSampleDepth(uv);
+                float3 position = ReconstructPosition(uv, depth);
+                
+                float3 dx = ddx(position);
+                float3 dy = ddy(position);
+                
+                if (depth > 0.999) return RuneSampleColor(uv);
+                float3 normal = normalize(cross(dx, dy));
+                
+                float3 direction = reflect(normalize(position), normal);
+                
+                float initialStep = MaxReflectionDistance / Steps;
+                float step = initialStep;
+                float lastDelta = 0;
+                float lastSceneZ = position.z;
+                float bestDelta = AnnihilationMargin * pow(16, AnnihilationFactor);
+                float2 startUv = uv;
+                float2 bestUv = uv;
+                float3 startPosition = position;
+                float t = 0;
+                int i;
+                for (i = 0; i < Steps; i++) {
+                    if (bestDelta * pow(float(i) / Steps, AnnihilationFactor) > AnnihilationMargin) break;
+                    t += step;
+                    if (t > MaxReflectionDistance) break;
+                    position = startPosition + direction * t;
+                    uv = ReconstructUV(position);
+                    if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) break;
+                    depth = RuneSampleDepth(uv);
+                    if (depth > 0.999)
+                    {
+                        lastDelta = 0;
+                        continue;
+                    }
+                    float sceneZ = ReconstructPosition(uv, depth).z;
+                    float delta = position.z - sceneZ;
+                    float depthJump = abs(sceneZ - lastSceneZ);
+                    if (depthJump > OkExitPrecision + abs(step) * DiscontinuityFactor) lastDelta = 0;
+                    float absDelta = abs(delta);
+                    if (absDelta < bestDelta) {
+                        bestDelta = absDelta;
+                        bestUv = uv;
+                        if (bestDelta < IdealExitPrecision)
+                        {
+                            if (Debug) return float4(float(i) / Steps, exp(-bestDelta / OkExitPrecision), saturate(log2(initialStep / max(abs(step), 1e-8)) / 10.0), 1.0); 
+                            
+                            if (SoftMix) {
+                                float factor = exp(-bestDelta / OkExitPrecision);
+                                float factor2 = 1.0 - factor;
+                                return RuneSampleColor(startUv) * factor2 + OriginalSceneColor.SampleLevel(bestUv, 0) * factor;
+                            }
+                            return OriginalSceneColor.SampleLevel(bestUv, 0);
+                        }
+                    }
+                    
+                    switch (SolverType) {
+                        case 0: // Rough
+                            if (lastDelta != 0 && sign(delta) != sign(lastDelta)) step *= -0.5;
+                            break;
+                        case 1: // Slope
+                            if (lastDelta != 0) step = clamp(-delta * step / (delta - lastDelta), -MaxStepSize, MaxStepSize);
+                            break;
+                        case 2: // Hybrid
+                            if (lastDelta != 0 && sign(delta) != sign(lastDelta))
+                                step = clamp(-delta * step / (delta - lastDelta), -MaxStepSize, MaxStepSize);
+                            break;
+                        case 3: // Hybrid Mix
+                            if (lastDelta != 0 && sign(delta) != sign(lastDelta))
+                                step = clamp(-step * (delta * HybridMix / (delta - lastDelta) + 0.5 * (1 - HybridMix)), -MaxStepSize, MaxStepSize) ;
+                            break;
+                    }
+                   
+                    lastDelta = delta;
+                    lastSceneZ = sceneZ;
+                }
+                if (Debug) return float4(float(i) / Steps, exp(-bestDelta / OkExitPrecision), saturate(log2(initialStep / max(abs(step), 1e-8)) / 10.0), 1.0); 
+                
+                if (SoftMix) {
+                    float factor = exp(-bestDelta / OkExitPrecision);
+                    float factor2 = 1.0 - factor;
+                    return RuneSampleColor(startUv) * factor2 + OriginalSceneColor.SampleLevel(bestUv, 0) * factor;
+                }
+                if (bestDelta > OkExitPrecision) return RuneSampleColor(startUv); 
+                return RuneSampleColor(startUv);
+            }
+        """
+    }
+}

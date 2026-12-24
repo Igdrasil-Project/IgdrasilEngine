@@ -1,0 +1,14 @@
+{
+  "name": "Scroll",
+  "scopeName": "source.scroll",
+  "patterns": [
+    { "name": "comment.line.number-sign.yaml", "match": "#.*$" },
+    { "name": "string.quoted.double.yaml", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.yaml", "match": "\\\\." }] },
+    { "name": "string.quoted.single.yaml", "begin": "'", "end": "'", "patterns": [{ "match": "''" }] },
+    { "name": "entity.name.tag.yaml", "match": "^\\s*[^:#\\[\\]{}]+(?=:)" },
+    { "name": "constant.language.boolean.yaml", "match": "\\b(?:true|false|null)\\b" },
+    { "name": "constant.numeric.yaml", "match": "(?<![\\w/])-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\\b" },
+    { "name": "punctuation.separator.yaml", "match": "[:,]" },
+    { "name": "punctuation.section.collection.yaml", "match": "[\\[\\]{}()]" }
+  ]
+}

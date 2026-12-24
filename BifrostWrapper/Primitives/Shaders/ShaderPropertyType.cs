@@ -19,5 +19,11 @@ public enum ShaderPropertyType
     /// <summary>Float 4x4 matrix.</summary>
     Matrix4x4,
     /// <summary>Unsigned integer sampled texture accessed by exact texel loads.</summary>
-    UIntTexture2D
+    UIntTexture2D,
+    /// <summary>Sampled normalized 3D texture.</summary>
+    Texture3D,
+    /// <summary>Sampled normalized cubemap.</summary>
+    TextureCube,
+    /// <summary>Read-only StructuredBuffer of 32-bit words bound at runtime.</summary>
+    StorageBuffer
 }

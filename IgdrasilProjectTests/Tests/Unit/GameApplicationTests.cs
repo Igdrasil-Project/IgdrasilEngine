@@ -13,6 +13,35 @@ namespace IgdrasilProjectTests.Tests.Unit;
 public class GameApplicationTests
 {
     [Test]
+    public void Loading_PresentsAFrameBeforeSynchronousAssetInitialization()
+    {
+        var host = new TestHost(frameCount: 1);
+        using var application = new GameApplication(new GameApplicationOptions(),host);
+        application.Loaded += () => Assert.That(host.RenderCalls,Is.GreaterThan(0),"An opened window must not stay unpainted throughout asset initialization.");
+        application.Run();
+    }
+    [Test]
+    public void Loading_CloseRequestCancelsInitializationAndReleasesLifecycle()
+    {
+        var host = new TestHost(frameCount: 1);
+        using var application = new GameApplication(new GameApplicationOptions(),host);
+        var completed = false;
+        application.Loaded += () =>
+        {
+            application.RequestClose();
+            application.PumpLoadingFrame();
+            completed = true;
+        };
+        application.Run();
+        Assert.That(completed,Is.False);
+        Assert.That(application.IsLoading,Is.False);
+        Assert.That(application.PresentedFrames,Is.Zero);
+        Assert.That(host.DisposeCount,Is.EqualTo(1));
+        Assert.That(GameApplication.Current,Is.Null);
+        Assert.That(TaskManager.IsInitialized,Is.False);
+        InputSystem.UpdateSystem();
+    }
+    [Test]
     public void Run_UpdatesSceneBeforeRenderingAndCleansUp()
     {
         var host = new TestHost(frameCount: 2);
@@ -179,6 +208,7 @@ public class GameApplicationTests
 
     private sealed class TestHost(int frameCount) : IGameLoopHost, IInputSource
     {
+        public int RenderCalls { get; private set; }
         private int _remainingFrames = frameCount;
         public int DisposeCount { get; private set; }
         public IInputSource InputSource => this;
@@ -195,8 +225,8 @@ public class GameApplicationTests
         public ForgeContext Context => throw new NotSupportedException();
         public ForgeWindow Window => throw new NotSupportedException();
         public void Initialize() { }
-        public bool PumpEvents() => _remainingFrames-- > 0;
-        public bool Render(Scene? scene, float delta, Action<ForgeFrame, float>? rendering) => true;
+        public bool PumpEvents() => GameApplication.Current?.IsLoading == true || _remainingFrames-- > 0;
+        public bool Render(Scene? scene, float delta, Action<ForgeFrame, float>? rendering) { RenderCalls++; return true; }
         public void Dispose() => DisposeCount++;
     }
 }

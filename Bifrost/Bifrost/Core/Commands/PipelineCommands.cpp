@@ -109,6 +109,17 @@ namespace bifrost
         }
         PushConstantsInternal(layout, stages, offset, data);
     }
+    void CommandBuffer::DispatchIndirect(Buffer& buffer, uint64_t offset)
+    {
+        Recording(*this);
+        if (_rendering || !_computeBound) throw std::logic_error("Indirect dispatch requires compute outside rendering.");
+        const auto& p = buffer.getProperties();
+        if (&buffer.getDevice() != &getPool().getDevice() || buffer.getIsReleased() ||
+            !HasFlags(p.usage, BufferUsage::Indirect) || offset % 4 || offset > p.size || p.size - offset < 12)
+            throw std::invalid_argument("Invalid indirect dispatch buffer or byte offset.");
+        SetsReady(_computeSignature, _computeSets);
+        DispatchIndirectInternal(buffer, offset);
+    }
     void CommandBuffer::Dispatch(uint32_t x, uint32_t y, uint32_t z)
     {
         Recording(*this);

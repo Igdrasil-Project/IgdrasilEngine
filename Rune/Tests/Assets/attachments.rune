@@ -1,0 +1,41 @@
+Shader "AttachmentTooling"
+{
+    Properties
+    {
+        [Linear]
+        Texture2D Normals = ""
+        Bool HasNormals = false
+        [Range(0,1)] [Tooltip("Surface gloss factor")]
+        Float Gloss = 0.5
+        [Enum("Opaque" = 0,"Transparent" = 4)]
+        Int Mode = 0
+    }
+    RenderTarget "Scene"
+    {
+        ColorFormats Rgba8 Rgba16Float
+        ColorNames Color Normal
+        DepthFormat None
+        External On
+    }
+    RenderTarget "Other"
+    {
+        ColorFormats Rgba8 Rgba16Float
+        ColorNames Color Normal
+        DepthFormat None
+        External On
+    }
+    Pass "Show"
+    {
+        Draw Fullscreen
+        Target Window
+        DepthTest Off
+        DepthWrite Off
+        InputTexture Normals "Scene" Normal Optional HasNormals Sampler Nearest ClampToEdge ClampToEdge
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position { return float4(position,1); }
+        """
+        Fragment = """
+            float4 main(float2 uv : TEXCOORD0) : SV_Target { return Normals.Sample(uv); }
+        """
+    }
+}

@@ -39,7 +39,10 @@ public sealed class AssetIndex
     public void Synchronize(Func<IEnumerable<string>, int> conflictResolver)
     {
         var conflictFiles = new List<string>();
-        var files = Directory.GetFiles(AssetDirectory, "*", SearchOption.AllDirectories);
+        var files = Directory.GetFiles(AssetDirectory, "*", SearchOption.AllDirectories)
+            .Where(file => !IsShaderMetadata(file) &&
+                !Path.GetExtension(file).Equals(".runemodule", StringComparison.OrdinalIgnoreCase) &&
+                !Path.GetExtension(file).Equals(".runebase", StringComparison.OrdinalIgnoreCase)).ToArray();
         var fileSet = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in files)
@@ -212,18 +215,25 @@ public sealed class AssetIndex
         var extension = Path.GetExtension(path).ToLowerInvariant();
         switch (extension)
         {
+            case ".scroll":
+                properties.Add("Type", "Scroll");
+                break;
             case ".scene":
                 properties.Add("Content", "Scene");
                 SetContainerProperties(path, properties);
                 break;
-            case ".lang":
-                properties.Add("Content", "Localization");
-                SetContainerProperties(path, properties);
-                break;
+            // TODO: Currently rewriting localization core
+            // case ".lang":
+            //     properties.Add("Content", "Localization");
+            //     SetContainerProperties(path, properties);
+            //     break;
             case ".asset":
                 SetContainerProperties(path, properties);
                 break;
             case ".shader":
+            case ".rune":
+            case ".vsh":
+            case ".fsh":
                 properties.Add("Type", "Shader");
                 break;
             case ".csh":
@@ -255,6 +265,7 @@ public sealed class AssetIndex
             case ".html":
             case ".itml":
             case ".css":
+            case ".icss":
                 properties.Add("Type", "Text");
                 break;
             case ".xml":
@@ -275,6 +286,13 @@ public sealed class AssetIndex
 
         return properties;
     }
+
+    private static bool IsRuneShader(string path) =>
+        Path.GetExtension(path).Equals(".rune", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetExtension(path).Equals(".shader", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsShaderMetadata(string path) =>
+        path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) && IsRuneShader(path[..^4]) && File.Exists(path[..^4]);
 
     private static void TrySetContainerProperties(string path, YamlMappingNode properties, string fallbackType)
     {

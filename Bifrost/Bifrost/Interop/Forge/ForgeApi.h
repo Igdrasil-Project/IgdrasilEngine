@@ -1,5 +1,7 @@
 #pragma once
 #include <stdint.h>
+#include "ForgeGpuProfileData.h"
+#include "ForgeGpuPassData.h"
 #ifdef _WIN32
 #ifdef BIFROST_FORGE_EXPORTS
 #define BF_FORGE_API __declspec(dllexport)
@@ -17,6 +19,15 @@ extern "C" {
 // ABI v1: opaque uint64 handles, NUL-terminated UTF-8 strings, fixed-width integers, float arrays.
 // Status 0 = success. No C++ exception crosses this interface. Inputs are copied.
 BF_FORGE_API uint32_t BF_FORGE_CALL bfForgeAbiVersion(void);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetSceneLighting(uint64_t frame, const void* lights, uint32_t count, const float* ambient);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGpuProfilingSupport(uint64_t window, double* periodNanoseconds, uint32_t* validBits);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetGpuProfiling(uint64_t window, int32_t enabled);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgePeekGpuProfile(uint64_t window, BFForgeGpuProfile* profile, int32_t* ready);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadGpuProfile(uint64_t window, uint64_t serial, BFForgeGpuPass* passes, uint32_t capacity, uint8_t* labels, uint32_t labelCapacity);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginGpuSection(uint64_t frame, const char* name);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeEndGpuSection(uint64_t frame);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeLabelGpuPass(uint64_t frame, const char* name);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height);
 BF_FORGE_API const char* BF_FORGE_CALL bfForgeLastError(void);
 // Requires an opened window. UUID outputs are 16 raw Khronos bytes each. Flags:
 // 1 = exportable optimal-tiling RGBA8 UNORM sampled/storage image, 2 = exportable binary semaphore.
@@ -40,6 +51,7 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCloseWindow(uint64_t window);
 // Additive ABI v1 entries: unlimited cursor motion, with position restored on release/focus loss.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetCursorCaptured(uint64_t window, int32_t captured);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGetCursorCaptured(uint64_t window, int32_t* captured);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeGetWindowClientSize(uint64_t window, int32_t* width, int32_t* height);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeResizeWindow(uint64_t window, uint32_t width, uint32_t height);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeMinimizeWindow(uint64_t window, int32_t minimized);
 // Writes up to capacity events of { uint32 type; int32 code; int32 action; double x; double y; } and returns count.
@@ -50,7 +62,10 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateMesh(uint64_t context, const voi
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateInstanceBuffer(uint64_t context, const void* instances, uint64_t count, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateTexture(uint64_t context, uint32_t width, uint32_t height,
     int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result);
-// Replaces all pixels while preserving the texture's original width, height and color-space.
+// kind: 1 = volume with depth slices; 2 = cubemap with six ordered faces.
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateLayeredTexture(uint64_t context, uint32_t width, uint32_t height,
+    uint32_t depth, uint32_t kind, int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result);
+// Replaces all 2D pixels, preserving dimensions and color space.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeUpdateTexture(uint64_t texture, uint32_t width, uint32_t height,
     int32_t srgb, const uint8_t* pixels, uint64_t length);
 // External textures are linear RGBA8, single publication, same creating-thread affinity.
@@ -71,15 +86,22 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetTexture(uint64_t material, uint64_t
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetDrawIdentity(uint64_t frame, uint32_t objectId, uint32_t materialId);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateInstanceBufferWithIds(uint64_t context, const void* instances, const uint32_t* ids, uint64_t count, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetIdTexture(uint64_t material, uint64_t texture);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateComputeBuffer(uint64_t context, uint32_t words, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDispatchBuffer(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids, uint64_t work, uint64_t offset);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDispatchWithIds(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeTextureColorFormat(uint64_t texture, uint32_t* format);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadRenderTargetColorUint32(uint64_t target, uint32_t index, uint8_t* destination, uint64_t length);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialParameters(uint64_t owner, const uint8_t* data, uint32_t length);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeParameters(uint64_t owner, const uint8_t* data, uint32_t length);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateStorageBuffer(uint64_t context, const uint32_t* words, uint64_t count, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeRetainStorageBuffer(uint64_t buffer, uint64_t* result);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialStorageBuffer(uint64_t owner, uint64_t buffer);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeStorageBuffer(uint64_t owner, uint64_t buffer);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetMaterialTextureParameter(uint64_t owner, uint32_t index, uint64_t texture);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetBaseColor(uint64_t material, const float* rgba);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetView(uint64_t frame, const float* matrix, float fov, float nearPlane, float farPlane, const float* clearColor);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetShaderTime(uint64_t frame, float seconds);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDraw(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix);
 // uvTransform is scale.x, scale.y, offset.x, offset.y and is applied by shaders that declare it.
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawWithUv(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix, const float* uvTransform);
@@ -102,6 +124,9 @@ typedef struct BFForgePassOptions {
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateRenderTarget(uint64_t context, uint32_t width, uint32_t height, uint32_t colorFormat, uint32_t depthFormat, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeRenderTargetTexture(uint64_t target, uint32_t depth, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeReadRenderTargetRgba8(uint64_t target, uint8_t* destination, uint64_t length);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeTextureWithSampler(uint64_t texture, uint32_t filter, uint32_t u, uint32_t v, uint64_t* result);
+typedef struct BFForgeColorAttachment { uint32_t load, store; float clear[4]; uint32_t clearUint[4]; } BFForgeColorAttachment;
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPassAttachments(uint64_t frame, uint64_t target, const BFForgePassOptions* options, const BFForgeColorAttachment* colors, uint32_t count);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeEndPass(uint64_t frame);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetDepthTexture(uint64_t material, uint64_t texture);

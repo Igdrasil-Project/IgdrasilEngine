@@ -21,8 +21,29 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
     [SerializableField] public uint Height { get; private set; }
     /// <summary>Viewport multiplier, ignored for fixed dimensions.</summary>
     [SerializableField] public float Scale { get; private set; } = 1;
+    /// <summary>Optional height multiplier. When omitted, Scale applies to both dimensions.</summary>
+    public float? ScaleY
+    {
+        get => _scaleY == 0 ? null : _scaleY;
+        init
+        {
+            if (value is { } y && (!float.IsFinite(y) || y <= 0))
+                throw new ArgumentOutOfRangeException(nameof(ScaleY));
+            _scaleY = value ?? 0;
+        }
+    }
+    [SerializableField] private readonly float _scaleY;
+    /// <summary>Optional reference target for relative sizing instead of the Execute viewport.</summary>
+    [SerializableField] public string? RelativeTo { get; init; }
     /// <summary>Enables compute writes to single-sample color attachments.</summary>
     [SerializableField] public bool Storage { get; private set; }
+    /// <summary>Requires an explicitly supplied, non-owned target instead of allocating a pipeline-local image.</summary>
+    [SerializableField] public bool External { get; init; }
+
+    /// <summary>Optional complete, ordered target-local names.</summary>
+    [SerializableField] public string[] ColorNames { get; init; } = [];
+    /// <summary>Resolves an attachment name or decimal output location.</summary>
+    public uint GetColorIndex(string name) => GetOptions(1,1).GetColorIndex(name);
 
     private ShaderRenderTargetDefinition() { }
 
@@ -62,27 +83,33 @@ public sealed class ShaderRenderTargetDefinition : IEquatable<ShaderRenderTarget
     /// <param name="viewportHeight">Positive viewport height.</param>
     /// <returns>Immutable GPU target options.</returns>
     public ForgeRenderTargetOptions GetOptions(uint viewportWidth, uint viewportHeight)
+        => GetOptions(viewportWidth, viewportHeight, Scale, ScaleY ?? Scale);
+
+    internal ForgeRenderTargetOptions GetOptions(uint viewportWidth, uint viewportHeight, float scaleX, float scaleY)
     {
         if (string.IsNullOrWhiteSpace(Name) || Name == "Window" || Name.Contains('"') || Name.Contains('\n') || Name.Contains('\r'))
             throw new ArgumentException("Target names must be nonempty, single-line and different from Window.");
-        if ((Width == 0) != (Height == 0) || !float.IsFinite(Scale) || Scale <= 0 || viewportWidth == 0 || viewportHeight == 0)
+        if ((Width == 0) != (Height == 0) || !float.IsFinite(scaleX) || scaleX <= 0 ||
+            !float.IsFinite(scaleY) || scaleY <= 0 || viewportWidth == 0 || viewportHeight == 0 ||
+            (RelativeTo is not null && (Width != 0 || External)))
             throw new ArgumentException("Target sizing requires positive viewport/scale or a positive fixed width and height.");
-        uint Dimension(uint value) => checked((uint)Math.Max(1, Math.Floor(value * (double)Scale)));
-        var options = new ForgeRenderTargetOptions(Width == 0 ? Dimension(viewportWidth) : Width, Height == 0 ? Dimension(viewportHeight) : Height)
-        { ColorFormats = _colors.ToArray(), DepthFormat = DepthFormat, Samples = Samples, Storage = Storage };
+        static uint Dimension(uint value, float scale) => checked((uint)Math.Max(1, Math.Ceiling(value * (double)scale)));
+        var options = new ForgeRenderTargetOptions(Width == 0 ? Dimension(viewportWidth, scaleX) : Width, Height == 0 ? Dimension(viewportHeight, scaleY) : Height)
+        { ColorNames = Array.AsReadOnly(ColorNames.ToArray()), ColorFormats = _colors.ToArray(), DepthFormat = DepthFormat, Samples = Samples, Storage = Storage };
         options.Validate(); return options;
     }
 
     /// <inheritdoc />
     public bool Equals(ShaderRenderTargetDefinition? other) => other is not null && Name == other.Name && Width == other.Width && Height == other.Height
-        && Scale == other.Scale && Storage == other.Storage && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors);
+        && Scale == other.Scale && ScaleY == other.ScaleY && RelativeTo == other.RelativeTo && Storage == other.Storage && External == other.External && DepthFormat == other.DepthFormat && Samples == other.Samples && _colors.SequenceEqual(other._colors) && ColorNames.SequenceEqual(other.ColorNames);
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ShaderRenderTargetDefinition other && Equals(other);
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var hash = new HashCode(); hash.Add(Name); hash.Add(Width); hash.Add(Height); hash.Add(Scale); hash.Add(DepthFormat); hash.Add(Samples);
-        hash.Add(Storage);
+        var hash = new HashCode(); hash.Add(Name); hash.Add(Width); hash.Add(Height); hash.Add(Scale); hash.Add(ScaleY); hash.Add(RelativeTo); hash.Add(DepthFormat); hash.Add(Samples);
+        hash.Add(Storage); hash.Add(External);
+        foreach (var name in ColorNames) hash.Add(name);
         foreach (var color in _colors) hash.Add(color); return hash.ToHashCode();
     }
 }

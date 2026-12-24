@@ -1,0 +1,35 @@
+{
+  "Rune module instance properties": {
+    "prefix": "rune-instance-properties",
+    "body": ["InstanceProperties", "{", "    Float ${1:Density} = ${2:1.0}", "}", "$0"],
+    "description": "Declare named numeric values and defaults for each Forge Rune module instance."
+  },
+  "Forge volume input properties": {
+    "prefix": "rune-volume-inputs",
+    "body": [
+      "UInt VolumeDepthEncoding = 0",
+      "UIntTexture2D VolumeIntervals0 = \"\"",
+      "UIntTexture2D VolumeIntervals1 = \"\"",
+      "UIntTexture2D VolumeIntervals2 = \"\"",
+      "UIntTexture2D VolumeIntervals3 = \"\"",
+      "UIntTexture2D VolumeIntervals4 = \"\"",
+      "UIntTexture2D VolumeDescriptors = \"\""
+    ],
+    "description": "Place in Properties. Use InputDepth on a scheduled pass or DepthTexture On on a manually drawn pass."
+  },
+  "Optional attachment input": {
+    "prefix": "rune-input-texture",
+    "body": ["InputTexture ${1:Normals} \"${2:Scene}\" ${3:Normal} Optional ${4:HasNormals} Sampler ${5:Nearest} ${6:ClampToEdge} ${7:ClampToEdge}"],
+    "description": "Route an existing Texture2D/UIntTexture2D property; declare the availability Bool in Properties."
+  },
+  "Per-color attachment operations": {
+    "prefix": "rune-color-attachment",
+    "body": ["ColorAttachment ${1:0} ${2:Clear} ${3:Store} ${4:0} ${5:0} ${6:0} ${7:0}"],
+    "description": "Ordered per-slot load/store/clear override. Declare every target color slot, starting at zero."
+  },
+  "Fragment shader body": {
+    "prefix": "rune-fragment",
+    "body": ["Fragment = \"\"\"", "    float4 main(float2 uv : TEXCOORD0) : SV_Target", "    {", "        ${0:return float4(1,1,1,1);}", "    }", "\"\"\""],
+    "description": "Insert a balanced shader block without automatic quote pairing."
+  }
+}

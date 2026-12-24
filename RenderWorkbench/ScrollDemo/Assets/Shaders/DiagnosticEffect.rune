@@ -1,0 +1,27 @@
+Shader "ScrollDiagnosticEffect"
+{
+    Properties
+    {
+        [Range(0, 1)] Float Factor = 0.5
+        [Enum("Linear" = 16, "Hybrid" = 64)] Int SolverType = 16
+        [Range(1, 256)] Int MaxSteps = 32
+    }
+    RenderTarget "Previous"
+    {
+        External On
+        ColorFormats Rgba8
+        DepthFormat Depth32FloatStencil8
+    }
+    Pass "Apply"
+    {
+        Scope Scene
+        Target Window
+        InputColor "Previous"
+        Draw Fullscreen
+        DepthTest Off
+        DepthWrite Off
+        Fragment = """
+        float4 main(float2 uv : TEXCOORD0) : SV_Target { float4 color = RuneSampleColor(uv); return float4(color.rgb * Factor, color.a); }
+        """
+    }
+}

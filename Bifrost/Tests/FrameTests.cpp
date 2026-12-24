@@ -2,6 +2,9 @@
 #include "Fixtures/TestLogicalDevice.h"
 #include "Fixtures/TestFrameSwapChain.h"
 #include "../Bifrost/Core/Frames/FrameLoop.h"
+#include "../Bifrost/Core/Queries/TimestampSupport.h"
+#include "../Bifrost/Forge/LightData.h"
+#include "../Bifrost/Forge/Detail/SceneUniforms.h"
 using namespace bifrost;
 void Check(bool condition, const char* message);
 template<typename Exception, typename Action> void RejectFrame(Action action, const char* message)
@@ -105,8 +108,36 @@ void PresentModePreferencesFallBackToAvailableModes()
     RejectFrame<std::runtime_error>([] { SelectPresentMode({}, PresentMode::Immediate, false); }, "Empty supported list was accepted.");
 }
 
+void FrameCompletionPollingDoesNotWaitOrResetFences()
+{
+    std::vector<std::string> events; TestLogicalDevice device(nullptr,"timestamp polling",events); TestFrameSwapChain swap(device,events);
+    auto& queue = dynamic_cast<TestQueue&>(*device.getQueues()[0]); queue.DeferCompletion();
+    auto& frames = swap.CreateFrameLoop();
+    Check(frames.IsSlotComplete(0),"An unused frame slot must be complete.");
+    auto frame = frames.BeginFrame(); frames.EndFrame(frame.frame);
+    // TestFence throws if an unsignaled fence is waited on: this must only query status.
+    Check(!frames.IsSlotComplete(0) && !frames.IsSlotComplete(0),"Polling must not complete an in-flight submission.");
+    Check(frames.IsSlotComplete(1),"Another slot's submission changed completion status.");
+    queue.CompleteSubmission(0);
+    Check(frames.IsSlotComplete(0) && frames.IsSlotComplete(0),"Polling reset a signaled fence.");
+    frames.WaitIdle(); frames.Release();
+    RejectFrame<std::logic_error>([&] { frames.IsSlotComplete(0); },"Released loop accepted timestamp polling.");
+}
+
+void TimestampDeltasUseValidBitsAndDevicePeriod()
+{
+    const TimestampSupport narrow{2.5,36}, full{1,64};
+    const auto wrapped = narrow.Milliseconds((uint64_t(1)<<36)-4,6);
+    Check(std::abs(wrapped-0.000025) < 1e-12,"36-bit timestamp wrap or nanosecond conversion failed.");
+    Check(std::abs(full.Milliseconds(UINT64_MAX-3,6)-0.00001) < 1e-12,"64-bit timestamp wrap failed.");
+    Check(!TimestampSupport{1,0}.IsSupported() && !TimestampSupport{1,65}.IsSupported() && !TimestampSupport{-1,32}.IsSupported(),
+        "Unsupported timestamp capability was accepted.");
+}
+
 void RunFrameTests()
 {
+    Check(sizeof(bifrost::forge::LightData[2]) == 128 && sizeof(bifrost::forge::detail::SceneUniforms) == 112,"Scene light/native uniform ABI changed.");
+    FrameCompletionPollingDoesNotWaitOrResetFences(); TimestampDeltasUseValidBitsAndDevicePeriod();
     PresentModePreferencesFallBackToAvailableModes();
     CompletedImagesDoNotWaitForReusedFrameFences(false);
     CompletedImagesDoNotWaitForReusedFrameFences(true);

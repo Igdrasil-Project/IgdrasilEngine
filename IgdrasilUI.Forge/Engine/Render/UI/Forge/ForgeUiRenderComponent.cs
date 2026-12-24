@@ -18,6 +18,9 @@ public sealed class ForgeUiRenderComponent : Component
     /// <summary>Logical viewport height. Zero uses the window client height.</summary>
     public int LogicalHeight { get; set; }
 
+    /// <summary>Logical dimensions used by the most recently rendered UI layout.</summary>
+    public (int Width, int Height) DrawnLogicalSize { get; internal set; }
+
     /// <summary>Smaller values draw first within the owning overlay system.</summary>
     public int Layer { get; set; }
 

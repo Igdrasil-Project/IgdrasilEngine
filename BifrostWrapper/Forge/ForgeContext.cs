@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 namespace IgdrasilEngine.Engine.Bifrost.Forge;
 
 /// <summary>Managed owner of a native Forge context. Open a window before creating resources.</summary>
-public sealed class ForgeContext : ForgeObject
+public sealed partial class ForgeContext : ForgeObject
 {
     private uint _lastMaterialId;
     private readonly Dictionary<uint,WeakReference<ForgeMaterial>> _materialsById = [];
@@ -113,6 +113,27 @@ public sealed class ForgeContext : ForgeObject
         }
     }
 
+    /// <summary>Allocates uninitialized GPU storage for RuneWork and indirect command triples.</summary>
+    public ForgeComputeBuffer CreateComputeBuffer(uint words)
+    {
+        CheckUsable();
+        ArgumentOutOfRangeException.ThrowIfZero(words);
+        ForgeNative.Check(ForgeNative.CreateComputeBuffer(Handle, words, out var handle));
+        return new ForgeComputeBuffer(handle, this, words);
+    }
+
+    /// <summary>Uploads an immutable read-only storage buffer of 32-bit words for a Rune StorageBuffer property.</summary>
+    public unsafe ForgeStorageBuffer CreateStorageBuffer(ReadOnlySpan<uint> words)
+    {
+        CheckUsable();
+        if (words.IsEmpty) throw new ArgumentException("Supply at least one word.", nameof(words));
+        fixed (uint* data = words)
+        {
+            ForgeNative.Check(ForgeNative.CreateStorageBuffer(Handle, data, (ulong)words.Length, out var result));
+            return new ForgeStorageBuffer(result, this);
+        }
+    }
+
     /// <summary>Creates offscreen color and/or depth/stencil attachments that can be sampled by later passes.</summary>
     /// <param name="options">Immutable dimensions and formats.</param>
     /// <returns>A disposable target. Retrieved texture handles retain their images independently.</returns>
@@ -126,7 +147,7 @@ public sealed class ForgeContext : ForgeObject
             ForgeNative.Check(options.Storage
                 ? ForgeNative.CreateStorageTarget(Handle, options.Width, options.Height, data, (uint)formats.Length, (uint)options.DepthFormat, options.Samples, out target)
                 : ForgeNative.CreateRenderTargetMulti(Handle, options.Width, options.Height, data, (uint)formats.Length, (uint)options.DepthFormat, options.Samples, out target));
-        return new ForgeRenderTarget(target, this, options with { ColorFormats = Array.AsReadOnly(colors) });
+        return new ForgeRenderTarget(target, this, options with { ColorFormats = Array.AsReadOnly(colors), ColorNames = Array.AsReadOnly(options.ColorNames.ToArray()) });
     }
 
     /// <summary>Compiles every pass and creates an automatically scheduled render pipeline. Targets are allocated on its first Execute.</summary>

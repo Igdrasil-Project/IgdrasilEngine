@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 namespace IgdrasilEngine.Engine.Runtime.ResourceManagement;
 
@@ -21,6 +22,19 @@ public class DynamicAssetManager : IAssetManager
         if (!_requestCallbacks.TryGetValue(path, out var callbacks))
             _requestCallbacks[path] = callbacks = [];
         callbacks.Add(() => TryGetValue(path, callback));
+    }
+
+    public bool TryGetAsset<T>(string path, [NotNullWhen(true)] out T? value)
+    {
+        if (!_assetCache.TryGetValue(path, out var reference) 
+            || !reference.TryGetTarget(out var v) 
+            || v is not T asset)
+        {
+            value = default;
+            return false;
+        }
+        value = asset;
+        return true;
     }
 
     public void Clear() => _assetCache.Clear();

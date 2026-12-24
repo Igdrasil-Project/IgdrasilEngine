@@ -1,8 +1,6 @@
 ﻿using IgdrasilEngine.Engine.IO;
 using IgdrasilEngine.Engine.IO.AssetBundle;
-using IgdrasilEngine.Engine.Runtime.ResourceManagement;
-using static IgdrasilEngine.Engine.Legacy.IgdrasilLegacy;
-using WindowOptions = IgdrasilEngine.Engine.Graphics.WindowOptions;
+using static IgdrasilEngine.Engine.Igdrasil;
 
 namespace IgdrasilEngine.Engine.Loaders;
 
@@ -10,12 +8,6 @@ public static class IgdrasilStaticLoader
 {
     private static readonly List<string> Paths = [];
     private static readonly AssetBundle Bundle = [];
-    public static bool IsDebug { get; set; }
-
-    public static bool SendExceptions { get; set; } = true;
-    public static string StartScene { get; set; } = "";
-    public static WindowOptions Options { get; set; } = WindowOptions.Default;
-    public static int ThreadCount { get; set; } = 8;
     
     public static void AddPackagePath(string path) => Paths.Add(path);
     public static void DeserializePackages(IAssetBundleSerializer serializer)
@@ -36,7 +28,6 @@ public static class IgdrasilStaticLoader
     public static void Unpack()
     {
         var logger = GetLogger("Static Resource Loader");
-        ChangeAssetManager(new StaticAssetManager());
         if (Bundle.Deserialize(Guid.Empty) is not AssetRegistry registry)
             throw new NullReferenceException("Failed to load asset registry!");
 

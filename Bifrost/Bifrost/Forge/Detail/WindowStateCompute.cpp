@@ -20,12 +20,12 @@ namespace bifrost::forge::detail
             slot.computePool = nullptr; slot.computeSets.clear(); slot.computeCapacity = 1;
             while (slot.computeCapacity < count) slot.computeCapacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.computeCapacity;
-            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,11 * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity}};
+            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,11 * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity},{DescriptorType::StorageBuffer,2 * slot.computeCapacity}};
             slot.computePool = &device.CreateDescriptorPool(p);
         }
         while (slot.computeSets.size() < count) slot.computeSets.push_back(&slot.computePool->Allocate(*owner->computeBindings));
     }
-    void WindowState::RecordCompute(const PassRequest& pass, SlotResources& slot, size_t index, std::map<TextureState*,bool>& initialized)
+    void WindowState::RecordCompute(const PassRequest& pass, SlotResources& slot, size_t index, std::map<TextureState*,bool>& initialized, DescriptorSet* scene)
     {
         auto& commands = *current.commands;
         auto output = pass.target->colors.at(pass.outputIndex);
@@ -39,11 +39,20 @@ namespace bifrost::forge::detail
         begin.memoryBarriers = {{AccessFlags::MemoryWrite,AccessFlags::ShaderRead}};
         auto& parameters = PrepareParameters(slot.computeParameters,index,pass.parameters);
         FrameUniforms cameraData{}; cameraData.camera = CameraUniforms::From(pass.view,pass.target->description.width,pass.target->description.height);
+        cameraData.view = pass.view.view;
+        cameraData.camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
         auto& cameraBuffer = WriteUniform(slot.computeCameras,index,&cameraData,sizeof(cameraData));
         BufferMemoryBarrier uniformBarrier{}; uniformBarrier.buffer = &parameters; uniformBarrier.size = parameters.getProperties().size;
         uniformBarrier.sourceAccess = AccessFlags::HostWrite; uniformBarrier.destinationAccess = AccessFlags::UniformRead;
         begin.sourceStages = begin.sourceStages | PipelineStage::Host; begin.bufferBarriers = {uniformBarrier};
         uniformBarrier.buffer = &cameraBuffer; uniformBarrier.size = sizeof(cameraData); begin.bufferBarriers.push_back(uniformBarrier);
+        if (pass.work)
+        {
+            // Order SSBO reuse across dispatches and frames, including command fetch.
+            begin.destinationStages = PipelineStage::ComputeShader | PipelineStage::DrawIndirect;
+            begin.memoryBarriers.push_back({AccessFlags::ShaderWrite,
+                AccessFlags::ShaderRead | AccessFlags::ShaderWrite | AccessFlags::IndirectCommandRead});
+        }
         commands.PipelineBarrier(begin);
         DescriptorWrite destination{}; destination.binding = 0; destination.images = {{nullptr,output->view,ImageLayout::General}};
         const auto input = [&](uint32_t binding, const std::shared_ptr<TextureState>& texture)
@@ -55,12 +64,20 @@ namespace bifrost::forge::detail
         };
         DescriptorWrite values{}; values.binding = 3; values.buffers = {{&parameters,0,parameters.getProperties().size}};
         DescriptorWrite cameraBinding{}; cameraBinding.binding = 14; cameraBinding.buffers = {{&cameraBuffer,0,sizeof(cameraData)}};
-        std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding};
+        auto* storage = pass.storage ? pass.storage.get() : owner->defaultStorage;
+        DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
+        std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding,dataBuffer};
         for (uint32_t t = 0; t < 8; ++t) writes.push_back(input(4+t,pass.textureParameters[t]));
+        auto* work = pass.work ? pass.work.get() : owner->defaultStorage;
+        DescriptorWrite scratch{}; scratch.binding = 16; scratch.buffers = {{work,0,work->getProperties().size}};
+        writes.push_back(scratch);
         auto& set = *slot.computeSets.at(index); set.Update(writes);
         commands.BindPipeline(*pass.compute->pipeline);
-        commands.BindDescriptorSets(PipelineBindPoint::Compute,*owner->computeLayout,0,{&set});
-        commands.Dispatch(pass.groupsX,pass.groupsY,pass.groupsZ);
+        auto& layout = pass.compute->usesSceneResources ? *owner->sceneComputeLayout : *owner->computeLayout;
+        commands.BindDescriptorSets(PipelineBindPoint::Compute,layout,0,{&set});
+        if (pass.compute->usesSceneResources) commands.BindDescriptorSets(PipelineBindPoint::Compute,layout,1,{scene});
+        if (pass.indirectOffset != UINT64_MAX) commands.DispatchIndirect(*pass.work, pass.indirectOffset);
+        else commands.Dispatch(pass.groupsX,pass.groupsY,pass.groupsZ);
         image.oldLayout = ImageLayout::General; image.newLayout = ImageLayout::ShaderReadOnlyOptimal;
         image.sourceAccess = AccessFlags::ShaderWrite; image.destinationAccess = AccessFlags::ShaderRead;
         PipelineBarrierInfo end{}; end.sourceStages = PipelineStage::ComputeShader; end.destinationStages = PipelineStage::VertexShader | PipelineStage::FragmentShader | PipelineStage::ComputeShader;

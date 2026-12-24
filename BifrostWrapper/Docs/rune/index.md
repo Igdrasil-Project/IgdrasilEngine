@@ -14,10 +14,17 @@ related-api:
 
 # Синтаксис Rune и свойства проходов
 
+Редакторские инструменты, language server, расширения VS Code/Rider и инструкции
+по установке: [Rune tooling](../../../Rune/Docs/).
+
 Rune описывает shader stages на Slang, свойства материала и расписание рендера.
 Один `Shader` содержит общие `Properties`, необязательные `Bindings`, именованные
 `RenderTarget` и один или несколько `Pass`. Для автоматического исполнения
 создайте `ForgeRenderPipeline` и вызовите `Execute` один раз за кадр.
+
+Для независимых camera effects используйте [контракт композиции](../forge/post-processing/):
+Scene — исходная геометрия, Previous — накопленный цвет, Output — результат эффекта.
+Финальную презентацию выполняет SceneRenderer после всей цепочки.
 
 ## Полный пример: Compute → Fullscreen
 
@@ -139,6 +146,10 @@ Properties
 
 ## RenderTarget
 
+External On требует явный borrowed target из C#; без него pipeline владеет
+локальной целью. Одноимённые targets разных pipelines не alias друг друга.
+Контракт и примеры: [shared targets](../forge/scheduling/).
+
 | Директива | Значение и поведение |
 | --- | --- |
 | `Size Viewport` | Размер из `Execute`; значение по умолчанию |
@@ -171,6 +182,10 @@ GBuffer main()
 ```
 
 ## Расписание и входы Pass
+
+Scope Automatic/Object/GeometryBatch/Camera/Scene задаёт invocation scope.
+After "PassName" или After "Invocation/PassName" задаёт зависимость, которая
+предшествует Order. Полные правила — в [расписании](../forge/scheduling/).
 
 | Директива | Значение по умолчанию / смысл |
 | --- | --- |
@@ -254,6 +269,82 @@ Stencil
 Операции: `Keep`, `Zero`, `Replace`, `IncrementClamp`, `DecrementClamp`, `Invert`,
 `IncrementWrap`, `DecrementWrap`. Нужен depth-format со stencil. `Fail` применяется
 при провале stencil test, `DepthFail` при провале depth, `Pass` при успешных тестах.
+
+## Автоматические матрицы и размеры Forge
+
+Значения не требуют Properties/SetMatrix. Доступны в Vertex, Fragment и Compute:
+
+| Имя | Значение |
+| --- | --- |
+| RuneProjection, RuneInverseProjection | Проекция текущей output-цели и её inverse |
+| RuneView | World-to-view текущего Pass |
+| RuneViewportSize, RuneInverseViewportSize | Фактический acquired window extent и 1/extent |
+| RuneRenderTargetSize, RuneTexelSize | Размер output attachment текущего Pass и 1/размер |
+| RuneColorSize(), RuneColorTexelSize() | Размер/texel size фактического InputColor либо default texture |
+| RuneDepthSize(), RuneDepthTexelSize() | Размер/texel size InputDepth; нужен InputDepth/DepthTexture |
+| RuneIdsSize(), RuneIdsTexelSize() | Размер/texel size unsigned InputIds |
+| RuneTextureSize(texture), RuneTextureTexelSize(texture) | Query для Texture2D/UIntTexture2D Properties |
+
+Размеры output/window — float2. Функции Size возвращают uint2; TexelSize —
+float2. Default color без пользовательского texture — 1×1 white, а не размер
+окна. RuneViewportSize не равен переданному аргументу width/height Execute,
+если вызывающий код выбрал другой viewport для относительных целей.
+
+Для смещения на один texel входного цвета используйте RuneColorTexelSize(), а не
+RuneTexelSize: input и output могут иметь разные размеры. Для scaled targets
+размер вычисляется из фактической цели после округления. Размеры sampled images
+запрашиваются самим shader, включая resize и самостоятельно сохранённые views.
+
+Engine aliases поддерживают Projection, InverseProjection, View, InverseView,
+CameraPosition, AmbientColor, AmbientIntensity, LightCount, ViewportSize,
+InverseViewportSize, RenderTargetSize и TexelSize. Transpose разрешён только
+матрицам. Имена Rune/_Rune зарезервированы; старые material Properties с именем
+Projection остаются явными пользовательскими значениями.
+
+Проекция относится к output текущего Pass. Depth другой камеры или с другим
+aspect требует матрицу своего источника; автоматического угадывания нет.
+RuneInverseView доступен из отдельного scene/camera buffer set 1, binding 1.
+
+Binding14 сохраняет прежний prefix: padding/model/view до offset240,
+projection columns240..303, inverse304..367; добавлены float4 viewport368
+и float4 output384. Общий FrameUniforms теперь 400 bytes. Исходные offsets
+model0/view64/projection128/tint192/UV208/ID224 не изменились.
+Native static_assert и тест SPIR-V member decorations проверяют layout.
+
+Scope, After и External On описаны в [расписании Pass](../forge/scheduling/).
+
+## Время кадра Forge
+
+| Параметр Slang | Значение |
+| --- | --- |
+| `float RuneTime` | Секунды по монотонным часам с первого полученного кадра текущего окна Forge |
+| `float RuneDeltaTime` | Секунды между получением текущего и предыдущего кадров |
+| `uint RuneFrameIndex` | Индекс полученного кадра, начиная с нуля |
+
+На первом кадре все три значения равны нулю. Forge фиксирует их один раз,
+поэтому vertex, fragment и compute получают одинаковые значения во всех
+проходах кадра. Полученный и отменённый кадр тоже учитывается. При временной
+приостановке рендера следующее значение `RuneDeltaTime` включает паузу.
+
+Можно обращаться напрямую или объявить алиасы `Engine Time -> Seconds`,
+`Engine DeltaTime -> Step` и `Engine FrameIndex -> Frame` в блоке `Bindings`.
+Для времени физической симуляции передавайте отдельный параметр материала.
+Для точного счётчика кадров используйте `RuneFrameIndex`.
+
+## Scene lighting built-ins
+
+Forge также предоставляет RuneLights (StructuredBuffer<RuneLightData>),
+RuneLightCount, RuneCameraPosition, RuneAmbientColor, RuneAmbientIntensity и
+RuneInverseView. Прежние RuneView/RuneProjection/RuneInverseProjection сохранены.
+RuneLightDirectional/Point/Spot — uint-константы 0/1/2. Light data имеет stride
+64 байта (positionRange, directionType, colorIntensity, parameters).
+Свет передаёт SceneRenderer или ForgeFrame.SetLighting, он не принадлежит материалу.
+
+Set 1 bindings 0/1 зарезервированы под lights и scene/camera uniforms; set 0
+bindings не меняются. Текстуры Properties могут использовать встроенные defaults
+white, black, normal. Полный контракт, координаты, half-cone spotlight angles,
+шесть PBR texture properties, color-space selection и HDR приведены в
+[руководстве scene lighting](../forge/scene-lighting/).
 
 ## Compute-настройки Pass
 

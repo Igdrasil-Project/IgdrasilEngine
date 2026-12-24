@@ -1,0 +1,88 @@
+Shader "Forge/Volume/Reconstruct"
+{
+    Properties
+    {
+        Texture2D VolumeRadiance = ""
+        Texture2D VolumeTransmittance = ""
+        Texture2D VolumeReferenceDepth = ""
+        UInt VolumeDepthEncoding = 0
+        [Enum("Nearest", "Bilinear", "DepthAware")]
+        UInt SpatialFilter = 2
+        Float DepthSensitivity = 64
+        [Enum("Composite", "Radiance", "Transmittance", "ReferenceDepth", "Weights", "Rejected")]
+        UInt DebugMode = 0
+    }
+
+    Pass "Reconstruct"
+    {
+        Draw Fullscreen
+        DepthTexture On
+        DepthTest Off
+        DepthWrite Off
+        Fragment = """
+            float ViewDepth(float encoded)
+            {
+                return VolumeDepthEncoding == 1
+                    ? encoded / max(1 - encoded, 1e-8)
+                    : rcp(RuneInverseProjection[3][2] * encoded + RuneInverseProjection[3][3]);
+            }
+
+            float DepthWeight(float depth, float sampleDepth)
+            {
+                if (depth >= 1 || sampleDepth >= 1)
+                    return depth >= 1 && sampleDepth >= 1 ? 1 : 0;
+                float z = ViewDepth(depth);
+                float sampleZ = ViewDepth(sampleDepth);
+                float relative = abs(z - sampleZ) / max(max(z, sampleZ), 1e-4);
+                return exp2(-DepthSensitivity * relative);
+            }
+
+            float4 main(float2 uv : TEXCOORD0, float4 position : SV_Position) : SV_Target0
+            {
+                float4 scene = RuneSampleColor(uv);
+                uint2 size = RuneTextureSize(VolumeRadiance);
+                int2 outputPixel = int2(position.xy);
+                if (DebugMode == 0 && all(size == RuneDepthSize()))
+                {
+                    int3 pixel = int3(outputPixel, 0);
+                    return float4(max(0, VolumeRadiance.Load(pixel).rgb) +
+                        scene.rgb * saturate(VolumeTransmittance.Load(pixel).rgb), scene.a);
+                }
+
+                float depth = RuneDepth.Load(int3(outputPixel, 0)).r;
+                float2 volumePixel = uv * float2(size) - 0.5;
+                bool nearest = SpatialFilter == 0;
+                int2 origin = int2(floor(volumePixel + (nearest ? 0.5 : 0)));
+                float2 fraction = frac(volumePixel);
+                float3 radiance = 0;
+                float3 transmittance = 0;
+                float reference = 0;
+                float total = 0;
+                uint width = nearest ? 1 : 2;
+                for (uint y = 0; y < width; ++y)
+                    for (uint x = 0; x < width; ++x)
+                    {
+                        int3 samplePixel = int3(clamp(origin + int2(x, y), 0, int2(size) - 1), 0);
+                        float sampleDepth = VolumeReferenceDepth.Load(samplePixel).r;
+                        float spatial = nearest ? 1 :
+                            (x == 0 ? 1 - fraction.x : fraction.x) * (y == 0 ? 1 - fraction.y : fraction.y);
+                        float weight = spatial * (SpatialFilter == 2 ? DepthWeight(depth, sampleDepth) : 1);
+                        radiance += VolumeRadiance.Load(samplePixel).rgb * weight;
+                        transmittance += VolumeTransmittance.Load(samplePixel).rgb * weight;
+                        reference += sampleDepth * weight;
+                        total += weight;
+                    }
+
+                if (DebugMode == 4) return float4(total.xxx, 1);
+                if (DebugMode == 5) return total < 0.001 ? float4(1, 0, 1, 1) : float4(0, 0, 0, 1);
+                if (total < 0.001) return scene;
+                radiance = max(0, radiance / total);
+                transmittance = saturate(transmittance / total);
+                if (DebugMode == 1) return float4(radiance, 1);
+                if (DebugMode == 2) return float4(transmittance, 1);
+                if (DebugMode == 3) return float4((reference / total).xxx, 1);
+                return float4(radiance + scene.rgb * transmittance, scene.a);
+            }
+        """
+    }
+}

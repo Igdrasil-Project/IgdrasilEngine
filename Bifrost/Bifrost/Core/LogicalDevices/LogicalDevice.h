@@ -15,6 +15,7 @@
 #include "../Pipelines/PipelineLayoutProperties.h"
 #include "../Pipelines/ComputePipelineProperties.h"
 #include "../Pipelines/GraphicsPipelineProperties.h"
+#include "../Queries/TimestampSupport.h"
 #include <vector>
 #include <set>
 #include <memory>
@@ -42,6 +43,7 @@ namespace bifrost
     class PipelineLayout;
     class ComputePipeline;
     class GraphicsPipeline;
+    class TimestampQueryPool;
 
     struct LogicalDeviceProperties
     {
@@ -65,6 +67,7 @@ namespace bifrost
     protected:
         std::vector<std::unique_ptr<Queue>> _queues;
         virtual std::unique_ptr<CommandPool> CreateCommandPoolInternal(const CommandPoolProperties& properties);
+        virtual std::unique_ptr<TimestampQueryPool> CreateTimestampQueryPoolInternal(uint32_t capacity, uint32_t family);
         virtual std::unique_ptr<Fence> CreateFenceInternal(bool signaled);
         virtual std::unique_ptr<Semaphore> CreateSemaphoreInternal(const SemaphoreProperties& properties);
         virtual std::unique_ptr<Buffer> CreateBufferInternal(const BufferProperties& properties);
@@ -111,6 +114,8 @@ namespace bifrost
 
         /// Device-owned resources; handles survive resource Release(), but not device Release()/DestroyResource().
         CommandPool& CreateCommandPool(const CommandPoolProperties& properties);
+        virtual TimestampSupport GetTimestampSupport(uint32_t family) const { return {}; }
+        TimestampQueryPool& CreateTimestampQueryPool(uint32_t capacity, uint32_t family);
         Fence& CreateFence(bool signaled = false);
         Semaphore& CreateSemaphore(const SemaphoreProperties& properties = {});
         /// Creates a device-owned buffer/image with its own dedicated memory allocation.

@@ -31,6 +31,10 @@ Execute записывает **все** проходы. Width/height — акт�
 в пикселях. Present остаётся у вызывающего кода. Вызывайте Execute вне активного
 явного BeginPass; внутри callback очередь уже находится в нужном проходе.
 
+Для размера окна используйте frame.Size, то есть фактический acquired extent.
+Для нескольких pipelines используйте [общее расписание](../scheduling/);
+самостоятельный Execute не является единицей scene-wide scheduling.
+
 Для каждого `Draw Scene` callback вызывается один раз. В нём можно проверять
 `pass.Name`, менять tint/текстуру материала и рисовать несколько объектов через
 `pass.Frame.Draw(mesh, pass.Material, transform)`. Не вызывайте в callback

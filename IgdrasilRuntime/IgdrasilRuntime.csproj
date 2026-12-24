@@ -8,6 +8,7 @@
     <RootNamespace>IgdrasilEngine</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Shaders/composition.*.spv" />
     <ProjectReference Include="..\BifrostWrapper\BifrostWrapper.csproj" />
     <ProjectReference Include="..\IgdrasilSceneSystem\IgdrasilSceneSystem.csproj" />
     <ProjectReference Include="..\IgdrasilTasks\IgdrasilTasks.csproj" />

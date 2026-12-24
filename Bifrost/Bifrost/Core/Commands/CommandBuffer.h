@@ -23,6 +23,7 @@ namespace bifrost
     class Pipeline;
     class PipelineLayout;
     class DescriptorSet;
+    class TimestampQueryPool;
 
     /// A pool-owned command buffer. Callers must synchronize GPU use before reset/re-recording.
     class CommandBuffer
@@ -46,6 +47,8 @@ namespace bifrost
     protected:
         explicit CommandBuffer(CommandPool& pool, CommandBufferLevel level) : _pool(pool), _level(level) {}
         virtual void BeginInternal(const CommandBufferBeginInfo& info) = 0;
+        virtual void ResetTimestampsInternal(TimestampQueryPool&, uint32_t, uint32_t);
+        virtual void WriteTimestampInternal(TimestampQueryPool&, uint32_t, bool);
         virtual void EndInternal() = 0;
         virtual void ResetInternal(bool releaseResources) = 0;
         virtual void ExecuteInternal(const std::vector<CommandBuffer*>& buffers) = 0;
@@ -58,6 +61,7 @@ namespace bifrost
         virtual void BindDescriptorSetsInternal(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet,
             const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets) = 0;
         virtual void PushConstantsInternal(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data) = 0;
+        virtual void DispatchIndirectInternal(Buffer& buffer, uint64_t offset) = 0;
         virtual void DispatchInternal(uint32_t x, uint32_t y, uint32_t z) = 0;
         virtual void BeginRenderingInternal(const RenderingInfo& info) = 0;
         virtual void EndRenderingInternal() = 0;
@@ -81,6 +85,10 @@ namespace bifrost
         /// Start recording an initial buffer. Secondary buffers record outside render passes.
         void Begin(const CommandBufferBeginInfo& info = {});
         void End();
+        /// Record GPU reset outside rendering. Pool must have no outstanding use of this range.
+        void ResetTimestamps(TimestampQueryPool& pool, uint32_t first, uint32_t count);
+        /// Records a top-of-pipe start or bottom-of-pipe end marker, including inside dynamic rendering.
+        void WriteTimestamp(TimestampQueryPool& pool, uint32_t index, bool end);
         /// Requires a pool created with resetCommandBuffer=true and no pending GPU use.
         void Reset(bool releaseResources = false);
         /// Record execution of executable secondary buffers from the same device/family.
@@ -96,6 +104,7 @@ namespace bifrost
         void BindDescriptorSets(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet,
             const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets = {});
         void PushConstants(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data);
+        void DispatchIndirect(Buffer& buffer, uint64_t offset);
         void Dispatch(uint32_t x, uint32_t y = 1, uint32_t z = 1);
         void BeginRendering(const RenderingInfo& info);
         void EndRendering();

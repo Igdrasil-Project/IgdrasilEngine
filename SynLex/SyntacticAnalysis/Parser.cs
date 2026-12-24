@@ -1,4 +1,4 @@
-﻿namespace SynLex.SyntacticAnalysis;
+namespace SynLex.SyntacticAnalysis;
 
 /// <summary>
 /// Контекст парсинга - отслеживает позицию в потоке токенов и ошибки
@@ -80,7 +80,7 @@ public class Parser
             return new ParserResult(null, variants.Errors);
             
         if (variants.Results.Count == 0)
-            return new ParserResult(null, new List<string> { "No parse results" });
+            return new ParserResult(null, ["No parse results"]);
             
         var errors = new List<string>(variants.Errors);
         if (variants.IsAmbiguous && !EnableVariants)
@@ -107,8 +107,6 @@ public class Parser
             {
                 if (endPosition == tokens.Count)
                     results.Add(ast);
-                else
-                    context.AddError($"Incomplete parse: stopped at position {endPosition}");
             }
 
             if (results.Count == 0 && context.Errors.Count == 0)
@@ -138,7 +136,9 @@ public class Parser
             throw new Exception($"Empty token range [{startPosition}, {endPosition})");
 
         var variants = new List<(AbstractSyntaxTree, int)>();
-        var subset = tokens.ToArray()[startPosition..endPosition];
+        var subset = new Token[endPosition - startPosition];
+        for (var i = 0; i < subset.Length; i++)
+            subset[i] = tokens[startPosition + i];
 
         // Пробуем каждое правило
         foreach (var rule in _rules)
@@ -153,6 +153,9 @@ public class Parser
             if (!token.HasValue)
                 continue;
 
+            if (branchContext.Position <= 0 || branchContext.Position > subset.Length)
+                throw new InvalidOperationException("Parser rule returned an invalid consumed range.");
+
             // Правило совпало - обрабатываем подвыражения
             if (subsets.Count == 0)
             {
@@ -165,8 +168,8 @@ public class Parser
                 if (rule.StopOnMatch)
                     return variants;
                 
-                if (!EnableVariants && variants.Count > 0)
-                    return variants; // Возвращаем первый вариант
+                if (!EnableVariants && finalPosition == endPosition)
+                    return variants;
             }
             else
             {
@@ -176,7 +179,8 @@ public class Parser
                 
                 foreach (var (minIndex, maxIndex) in subsets)
                 {
-                    if (minIndex < 0 || maxIndex > subset.Length || minIndex >= maxIndex)
+                    if (minIndex < 0 || maxIndex > subset.Length || minIndex >= maxIndex ||
+                        (minIndex == 0 && maxIndex == subset.Length) || maxIndex > branchContext.Position)
                     {
                         allSubsetsValid = false;
                         break;
@@ -209,7 +213,7 @@ public class Parser
                         var finalPosition = startPosition + branchContext.Position;
                         variants.Add((ast, finalPosition));
                         
-                        if (!EnableVariants && variants.Count > 0)
+                        if (!EnableVariants && finalPosition == endPosition)
                             return variants;
                     }
                     

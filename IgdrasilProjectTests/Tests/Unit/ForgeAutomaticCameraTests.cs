@@ -47,6 +47,8 @@ public class ForgeAutomaticCameraTests
     [TestCase("Projection",false,"#define CameraMatrix RuneProjection")]
     [TestCase("InverseProjection",false,"#define CameraMatrix RuneInverseProjection")]
     [TestCase("Projection",true,"#define CameraMatrix transpose(RuneProjection)")]
+    [TestCase("View",false,"#define CameraMatrix RuneView")]
+    [TestCase("RenderTargetSize",false,"#define CameraMatrix RuneRenderTargetSize")]
     public void EngineAliasesMapToAutomaticMatrices(string name, bool transpose, string expected)
     {
         var shader = ForgeAutomaticCameraScenario.Definition(); var pass = shader.Passes[0];

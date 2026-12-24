@@ -65,6 +65,8 @@ public static class Igdrasil
 
     /// <summary>Runs after Forge initialization; create GPU resources and load the first scene here.</summary>
     public static event Action? OnLoad;
+    /// <summary>Draws the loading visual before/during OnLoad. Receives a borrowed frame and elapsed loading seconds.</summary>
+    public static event Action<ForgeFrame,float>? OnLoadingRendering;
     /// <summary>Runs once per game update before ECS scene updates.</summary>
     public static event Action<float>? OnUpdate;
     /// <summary>Runs after ECS work completes and before recording the frame.</summary>
@@ -87,6 +89,7 @@ public static class Igdrasil
         var effectiveOptions = (options ?? new()) with { LoggerFactory = options?.LoggerFactory ?? GetLogger };
         var application = new GameApplication(effectiveOptions, contextFactory);
         application.Loaded += () => { _assets = new ForgeAssetCache(); OnLoad?.Invoke(); };
+        application.LoadingRendering += (frame, elapsed) => OnLoadingRendering?.Invoke(frame,elapsed);
         application.Updating += delta => OnUpdate?.Invoke(delta);
         application.AfterUpdate += () => OnAfterUpdate?.Invoke();
         application.Closing += () =>

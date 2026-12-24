@@ -1,6 +1,7 @@
 #include "Texture.h"
 #include "../Core/Images/Image.h"
 #include "Detail/TextureState.h"
+#include "Detail/ColorFormats.h"
 #include "Detail/DeviceState.h"
 #include "TextureData.h"
 #include "../Core/Buffers/Buffer.h"
@@ -18,8 +19,8 @@ namespace bifrost::forge::detail
         try
         {
             if (sampler) owner->device->DestroyResource(*sampler);
-            if (view) owner->device->DestroyResource(*view);
-            if (image && !external) owner->device->DestroyResource(*image);
+            if (view && !samplingSource) owner->device->DestroyResource(*view);
+            if (image && !external && !samplingSource) owner->device->DestroyResource(*image);
             external.reset();
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
@@ -28,13 +29,32 @@ namespace bifrost::forge::detail
 
 namespace bifrost::forge
 {
+    Texture Texture::WithSampler(const SamplerProperties& options) const
+    {
+        if (!_state) throw std::invalid_argument("Empty sampled texture.");
+        auto source = detail::TextureState::Source(_state);
+        if (source->external) throw std::invalid_argument("External interop textures retain their original publication sampler.");
+        if (static_cast<unsigned>(options.minFilter) > 1 || static_cast<unsigned>(options.magFilter) > 1 || static_cast<unsigned>(options.addressU) > 3 || static_cast<unsigned>(options.addressV) > 3)
+            throw std::invalid_argument("Invalid sampled-view options.");
+        if (detail::IsUnsignedColor(ColorFormat()) && (options.minFilter != Filter::Nearest || options.magFilter != Filter::Nearest)) throw std::invalid_argument("Integer sampled views require nearest filtering.");
+        auto view = std::make_shared<detail::TextureState>(); view->owner = source->owner; view->samplingSource = source;
+        view->width = source->width; view->height = source->height; view->aspect = source->aspect; view->srgb = source->srgb;
+        view->image = source->image; view->view = source->view; view->renderAttachment = source->renderAttachment;
+        auto settings = options; if (detail::IsUnsignedColor(ColorFormat())) settings.borderColor = BorderColor::IntTransparentBlack;
+        view->sampler = &view->owner->device->CreateSampler(settings);
+        Texture result; result._state = std::move(view); return result;
+    }
     Format Texture::ColorFormat() const { if (!_state) throw std::logic_error("Empty texture."); return _state->aspect == ImageAspect::Color ? _state->image->getProperties().format : Format::Undefined; }
     void Texture::Update(const TextureData& data)
     {
+        if (_state && _state->samplingSource) throw std::logic_error("Sampled views are immutable; update their source texture.");
         if (_state && _state->renderAttachment) throw std::logic_error("Render target attachments cannot be updated as RGBA8 textures.");
         if (_state && _state->external) throw std::logic_error("Published external textures are immutable.");
         if (!_state || !_state->image || !_state->owner)
             throw std::logic_error("Texture handle is empty.");
+        const auto& properties = _state->image->getProperties();
+        if (properties.type != ImageType::Image2D || properties.arrayLayers != 1)
+            throw std::logic_error("This update API only supports 2D textures.");
         if (data.width != _state->width || data.height != _state->height || data.srgb != _state->srgb ||
             !data.width || !data.height || uint64_t(data.width) * data.height > SIZE_MAX / 4 ||
             uint64_t(data.width) * data.height * 4 != data.rgba.size())

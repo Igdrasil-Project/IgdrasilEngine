@@ -73,6 +73,10 @@ namespace bifrost::vulkan
         std::vector<uint32_t> words(data.size() / 4); std::memcpy(words.data(), data.data(), data.size());
         _buffer.pushConstants<uint32_t>(*dynamic_cast<VulkanPipelineLayout&>(layout).getInternal(), DescriptorNative(stages), offset, words);
     }
+    void VulkanCommandBuffer::DispatchIndirectInternal(Buffer& buffer, uint64_t offset)
+    {
+        _buffer.dispatchIndirect(*dynamic_cast<VulkanBuffer&>(buffer).getInternal(), offset);
+    }
     void VulkanCommandBuffer::DispatchInternal(uint32_t x, uint32_t y, uint32_t z)
     {
         const auto limits = Limits(*this);

@@ -24,7 +24,7 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
     /// <exception cref="ShaderCompilationException">A stage could not be compiled.</exception>
     public ForgeMaterialDescription Compile(IShaderDefinitionSource definition, string? passName = null, Action<string>? warning = null)
     {
-        ArgumentNullException.ThrowIfNull(definition);
+        EnsureConcrete(definition);
         _ = new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings);
         var passes = definition.Passes.Where(p => passName is null || p.Name == passName).ToArray();
         if (passes.Length != 1)
@@ -49,7 +49,7 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
     /// <returns>Compute code and required output format.</returns>
     public ForgeComputeDescription CompileCompute(IShaderDefinitionSource definition, string passName, Action<string>? warning = null)
     {
-        ArgumentNullException.ThrowIfNull(definition);
+        EnsureConcrete(definition);
         _ = new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings);
         var matches = definition.Passes.Where(item => item.Name == passName).ToArray();
         if (matches.Length != 1) throw new ArgumentException($"Expected one compute pass named '{passName}', found {matches.Length}.",nameof(passName));
@@ -68,24 +68,82 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
         return new ForgeComputeDescription(new ForgeShaderCode("spirv",artifact.Data),target.ColorFormats[(int)execution.OutputColorIndex]) { Properties = definition.Properties.ToArray(), RequiresIdTexture = pass.Execution?.InputIds is not null };
     }
 
-    private CompiledShaderArtifact CompileStage(IShaderDefinitionSource definition, ShaderPassDefinition pass, ShaderType type, Action<string>? warning)
+    /// <summary>Compiles every graphics and compute stage into a serializable Forge SPIR-V definition.</summary>
+    /// <param name="definition">Source or already compiled shader definition.</param>
+    /// <param name="sourceDirectory">Optional base directory for source includes.</param>
+    /// <param name="warning">Optional compiler diagnostic receiver.</param>
+    /// <param name="cancellationToken">Stops compilation between shader stages.</param>
+    public SpirVShaderDefinition Precompile(IShaderDefinitionSource definition, string? sourceDirectory = null,
+        Action<string>? warning = null, CancellationToken cancellationToken = default)
+    {
+        EnsureConcrete(definition);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (definition is SpirVShaderDefinition ready) return ready;
+        _ = new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings);
+        var passes = new List<ShaderPassDefinition>(definition.Passes.Count);
+        foreach (var pass in definition.Passes)
+        {
+            var stages = new List<ShaderStageDefinition>(pass.Stages.Count);
+            foreach (var stage in pass.Stages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (stage.Language == ShaderSourceLanguage.SpirV)
+                {
+                    stages.Add(stage);
+                    continue;
+                }
+
+                var artifact = CompileStage(definition, pass, stage.Type, warning, sourceDirectory);
+                if (artifact.Format != ShaderArtifactFormat.SpirV)
+                    throw new NotSupportedException("Forge shader precompilation requires SPIR-V output.");
+                stages.Add(ShaderStageDefinition.FromSpirV(stage.Type, artifact.Data, artifact.EntryPoint));
+            }
+            passes.Add(new ShaderPassDefinition(pass.Name, stages, pass.RenderState, pass.Execution));
+        }
+
+        return new SpirVShaderDefinition(definition.Name, definition.Properties, definition.Bindings, passes, definition.RenderTargets)
+            .CopyInstanceMetadata(definition);
+    }
+
+    internal static void EnsureConcrete(IShaderDefinitionSource definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition is RuneShaderDefinition { IsAbstract: true })
+            throw new ArgumentException($"Abstract Rune shader '{definition.Name}' cannot be executed.", nameof(definition));
+    }
+
+    private CompiledShaderArtifact CompileStage(IShaderDefinitionSource definition, ShaderPassDefinition pass, ShaderType type,
+        Action<string>? warning, string? sourceDirectory = null)
     {
         var stage = pass.Stages.Single(s => s.Type == type);
         var label = $"{definition.Name ?? "Shader"}/{pass.Name ?? "Pass"}/{type}";
-        // Resolve source files here so Rune lowering receives their contents too.
+        var includeDirectories = new List<string>(2);
+        // Editable assets store a snapshot of external stages with the shader definition.
         if (!string.IsNullOrWhiteSpace(stage.SourcePath))
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint,
-                Path.GetFullPath(stage.SourcePath), File.ReadAllText(stage.SourcePath));
+        {
+            var path = Path.GetFullPath(stage.SourcePath);
+            if (File.Exists(path))
+            {
+                includeDirectories.Add(Path.GetDirectoryName(path)!);
+                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, path, File.ReadAllText(path)) { SourceMap = stage.SourceMap, IsGenerated = stage.IsGenerated };
+            }
+            else if (stage.Code != null)
+                stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code) { SourceMap = stage.SourceMap, IsGenerated = stage.IsGenerated };
+            else
+                throw new ShaderCompilationException($"Shader '{label}' is missing stage source '{path}'.");
+        }
+        if (sourceDirectory != null && !includeDirectories.Contains(sourceDirectory))
+            includeDirectories.Add(sourceDirectory);
+        RuneShaderDefinition? resolved = null;
         if (stage.Language == ShaderSourceLanguage.Rune)
         {
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null, stage.Code);
-            var rune = new RuneShaderDefinition(definition.Name,definition.Properties,definition.Bindings,[new ShaderPassDefinition(pass.Name, [stage], pass.RenderState,pass.Execution)],definition.RenderTargets);
-            stage = new ShaderStageDefinition(stage.Type, stage.Language, stage.EntryPoint, null,
-                rune.ToEditable(definition.Name ?? "ForgeMaterial"));
+            resolved = definition as RuneShaderDefinition ?? new RuneShaderDefinition(definition.Name,
+                definition.Properties, definition.Bindings, [pass], definition.RenderTargets);
         }
         try
         {
-            var result = _library.Compile(new ShaderCompilationRequest(_target, stage, label) { UseForgeParameters = true });
+            var result = _library.Compile(new ShaderCompilationRequest(_target, stage, label) { UseForgeParameters = true, IncludeDirectories = includeDirectories,
+                RuneDefinition = resolved, PassName = pass.Name });
             foreach (var message in result.Warnings) warning?.Invoke($"{label}: {message}");
             var artifacts = result.Artifacts.Where(a => a.Stage == type).ToArray();
             if (artifacts.Length != 1)

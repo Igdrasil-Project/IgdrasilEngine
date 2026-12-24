@@ -1,6 +1,5 @@
 ﻿using IgdrasilEngine.Engine.Attributes;
-using IgdrasilEngine.Engine.Graphics.Structures;
-using IgdrasilEngine.Engine.IO.Codecs.Image;
+using IgdrasilEngine.Engine.Bifrost.Primitives.Image;
 
 namespace IgdrasilEngine.Engine.IO.Assets;
 
@@ -16,20 +15,20 @@ public struct ImageAsset
         Parameters = parameterSelector.Invoke(codec);
         switch (codec)
         {
-            case Codec.NIC:
-            {
-                using var stream = new MemoryStream();
-                image.SaveNic(stream);
-                Data = stream.ToArray();
-                break;
-            }
-            case Codec.MLC:
-            {
-                using var stream = new MemoryStream();
-                image.SaveMlc(stream);
-                Data = stream.ToArray();
-                break;
-            }
+            // case Codec.NIC:
+            // {
+            //     using var stream = new MemoryStream();
+            //     image.SaveNic(stream);
+            //     Data = stream.ToArray();
+            //     break;
+            // }
+            // case Codec.MLC:
+            // {
+            //     using var stream = new MemoryStream();
+            //     image.SaveMlc(stream);
+            //     Data = stream.ToArray();
+            //     break;
+            // }
             case Codec.RAW:
             {
                 using var steam = new MemoryStream();
@@ -84,10 +83,10 @@ public struct ImageAsset
     {
         switch (ImageCodec)
         {
-            case Codec.NIC:
-                return NighthoggImageCodec.Decode(Data);
-            case Codec.MLC:
-                return MoonlightImageCodec.Decode(Data);
+            // case Codec.NIC:
+            //     return NighthoggImageCodec.Decode(Data);
+            // case Codec.MLC:
+            //     return MoonlightImageCodec.Decode(Data);
             case Codec.RAW:
             { 
                 using var stream = new MemoryStream(Data);

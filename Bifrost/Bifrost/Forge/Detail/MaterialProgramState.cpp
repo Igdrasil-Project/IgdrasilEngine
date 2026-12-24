@@ -1,5 +1,7 @@
 #include "MaterialProgramState.h"
 #include "ColorFormats.h"
+#include "FragmentAttachmentOutputs.h"
+#include "../../Core/Shaders/Shader.h"
 #include "../Vertex.h"
 #include "../InstanceData.h"
 #include "../../Core/Pipelines/GraphicsPipeline.h"
@@ -14,6 +16,7 @@ namespace bifrost::forge::detail
         try
         {
             for (auto& p : pipelines) owner->device->DestroyResource(*p.second);
+            for (auto* shader : attachmentVariants) owner->device->DestroyResource(*shader);
             if (fragment) owner->device->DestroyResource(*fragment);
             if (vertex) owner->device->DestroyResource(*vertex);
         }
@@ -28,8 +31,15 @@ namespace bifrost::forge::detail
             throw std::invalid_argument("Material ColorAttachments/Samples requirements do not match the render target.");
         const auto key = std::make_tuple(formats, depthFormat,samples);
         auto found = pipelines.find(key); if (found != pipelines.end()) return *found->second;
-        GraphicsPipelineProperties p{}; p.layout = owner->layout;
-        p.stages = {{vertex, ShaderStageFlags::Vertex}, {fragment, ShaderStageFlags::Fragment}};
+        GraphicsPipelineProperties p{}; p.layout = usesSceneResources ? owner->sceneLayout : owner->layout;
+        auto completed = CompleteFragmentAttachments(fragment->getProperties(),formats);
+        auto* effectiveFragment = fragment;
+        if (completed.code != fragment->getProperties().code)
+        {
+            effectiveFragment = &owner->device->CreateShader(completed);
+            try { attachmentVariants.push_back(effectiveFragment); } catch (...) { owner->device->DestroyResource(*effectiveFragment); throw; }
+        }
+        p.stages = {{vertex, ShaderStageFlags::Vertex}, {effectiveFragment, ShaderStageFlags::Fragment}};
         p.state.colorFormats = formats; p.state.samples = samples;
         p.state.depthFormat = depthFormat;
         if (depthFormat == Format::D24UnormS8Uint || depthFormat == Format::D32SfloatS8Uint) p.state.stencilFormat = depthFormat;
@@ -40,7 +50,7 @@ namespace bifrost::forge::detail
         p.state.depthBoundsTest = depthStencil.depthBoundsTest; p.state.minDepthBounds = depthStencil.minDepthBounds; p.state.maxDepthBounds = depthStencil.maxDepthBounds;
         if (premultipliedAlphaBlend && !formats.empty())
         {
-            if (std::any_of(formats.begin(),formats.end(),IsUnsignedColor)) throw std::invalid_argument("Integer color attachments require blending disabled.");
+            if (IsUnsignedColor(formats[0])) throw std::invalid_argument("Integer color attachments require blending disabled.");
             ColorBlendAttachment blend{};
             blend.enable = true;
             blend.sourceColor = BlendFactor::One;
@@ -48,6 +58,7 @@ namespace bifrost::forge::detail
             blend.sourceAlpha = BlendFactor::One;
             blend.destinationAlpha = BlendFactor::OneMinusSourceAlpha;
             p.state.blends.assign(formats.size(),blend);
+            for (size_t i = 1; i < formats.size(); ++i) if (formats[i] != Format::Undefined) p.state.blends[i] = ColorBlendAttachment{};
         }
         p.state.vertexBindings = {{0, sizeof(Vertex), VertexInputRate::Vertex}};
         p.state.vertexAttributes = {{0,0,Format::R32G32B32Sfloat,offsetof(Vertex,position)},

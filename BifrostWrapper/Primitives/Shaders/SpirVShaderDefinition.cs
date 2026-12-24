@@ -10,6 +10,19 @@ public sealed class SpirVShaderDefinition : IShaderDefinitionSource
     [SerializableField] private readonly List<ShaderPassDefinition> _passes = [];
     [SerializableField] private readonly List<ShaderRenderTargetDefinition> _renderTargets = [];
 
+    [SerializableField] private List<RuneInstanceSchema> _instanceSchemas = [];
+    [SerializableField] private List<RuneLinkedImplementation> _linkedImplementations = [];
+
+    public IReadOnlyList<RuneInstanceSchema> InstanceSchemas => _instanceSchemas.AsReadOnly();
+    public IReadOnlyList<RuneLinkedImplementation> LinkedImplementations => _linkedImplementations.AsReadOnly();
+
+    internal SpirVShaderDefinition CopyInstanceMetadata(IShaderDefinitionSource source)
+    {
+        _instanceSchemas = source.InstanceSchemas.ToList();
+        _linkedImplementations = source.LinkedImplementations.ToList();
+        return this;
+    }
+
     private SpirVShaderDefinition() { }
 
     /// <summary>Creates a compiled definition preserving the shader's pass and binding metadata.</summary>

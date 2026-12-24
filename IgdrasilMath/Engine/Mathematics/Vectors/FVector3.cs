@@ -337,5 +337,5 @@ public struct FVector3
     public static bool operator !=(FVector3 a, FVector3 b) => !(a == b);
     
     public bool Equals(FVector3 other) => this == other;
-    public override bool Equals(object? obj) => obj is FVector2 other && Equals(other);
+    public override bool Equals(object? obj) => obj is FVector3 other && Equals(other);
 }

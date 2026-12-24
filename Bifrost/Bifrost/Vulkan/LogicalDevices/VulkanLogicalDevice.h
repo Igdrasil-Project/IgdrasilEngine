@@ -16,6 +16,7 @@ namespace bifrost::vulkan
         std::set<std::string> _enabledExtensions;
     protected:
         std::unique_ptr<CommandPool> CreateCommandPoolInternal(const CommandPoolProperties& properties) override;
+        std::unique_ptr<TimestampQueryPool> CreateTimestampQueryPoolInternal(uint32_t capacity, uint32_t family) override;
         std::unique_ptr<Fence> CreateFenceInternal(bool signaled) override;
         std::unique_ptr<Semaphore> CreateSemaphoreInternal(const SemaphoreProperties& properties) override;
         std::unique_ptr<Buffer> CreateBufferInternal(const BufferProperties& properties) override;
@@ -36,6 +37,7 @@ namespace bifrost::vulkan
         void Release() override;
         ~VulkanLogicalDevice() override;
         void WaitIdle() const override;
+        TimestampSupport GetTimestampSupport(uint32_t family) const override;
         std::vector<std::string> GetShaderCodeFormats() const override { return {"spirv"}; }
         bool IsFeatureEnabled(const char* name) const { return name && _enabledFeatures.count(name) != 0; }
         bool IsExtensionEnabled(const char* name) const { return name && _enabledExtensions.count(name) != 0; }

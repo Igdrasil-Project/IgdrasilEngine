@@ -4,12 +4,14 @@
 #include "TextureState.h"
 #include <array>
 namespace bifrost { class Shader; class GraphicsPipeline; }
+namespace bifrost { class Buffer; }
 namespace bifrost::forge::detail
 {
     struct MaterialState
     {
         std::shared_ptr<DeviceState> owner;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
+        std::shared_ptr<Buffer> storage;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         std::shared_ptr<TextureState> texture, fallback;
         std::shared_ptr<TextureState> depthTexture, idTexture;

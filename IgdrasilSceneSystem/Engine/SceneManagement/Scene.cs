@@ -8,6 +8,8 @@ namespace IgdrasilEngine.Engine.SceneManagement;
 /// </summary>
 public class Scene : Collection
 {
+    /// <summary>Scene ambient/environment parameters; light sources remain ordinary ECS components.</summary>
+    [IgdrasilEngine.Engine.Attributes.SerializableField] public SceneEnvironment Environment { get; set; } = new();
     /// <summary>
     /// Буфер трансформов сцены
     /// </summary>

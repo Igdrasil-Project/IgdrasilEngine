@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <stdexcept>
+static_assert(sizeof(BFForgeGpuProfile) == 32 && sizeof(BFForgeGpuPass) == 32,"GPU profiling ABI layout mismatch");
 static_assert(sizeof(BFForgeStencilFace) == 28 && sizeof(BFForgeDepthStencil) == 88 && sizeof(BFForgePassOptions) == 32, "Forge ABI layout mismatch");
 namespace
 {
@@ -185,10 +186,67 @@ extern "C"
     int32_t bfForgeGetCursorCaptured(uint64_t window, int32_t* captured)
     { if (captured) *captured = 0; return Guard([&] { Require(captured != nullptr, "Missing cursor capture result."); *captured = Get<forge::RenderWindow>(window)->IsCursorCaptured() ? 1 : 0; }); }
     int32_t bfForgeCloseWindow(uint64_t window) { return Guard([&] { Get<forge::RenderWindow>(window)->Close(); }); }
+    int32_t bfForgeGetWindowClientSize(uint64_t window, int32_t* width, int32_t* height)
+    { return Guard([&] { Require(width && height, "Missing client size output."); Get<forge::RenderWindow>(window)->GetClientSize(*width, *height); }); }
     int32_t bfForgeResizeWindow(uint64_t window, uint32_t width, uint32_t height) { return Guard([&] { Get<forge::RenderWindow>(window)->SetSize(width,height); }); }
     int32_t bfForgeMinimizeWindow(uint64_t window, int32_t minimized) { return Guard([&] { Get<forge::RenderWindow>(window)->SetMinimized(minimized != 0); }); }
     int32_t bfForgeDrainWindowInput(uint64_t window, void* events, uint32_t capacity, uint32_t* count)
     { if (count) *count = 0; return Guard([&] { Require(count != nullptr, "Missing input event count."); Require(!capacity || events != nullptr, "Missing input event buffer."); *count = Get<forge::RenderWindow>(window)->DrainInput(static_cast<forge::detail::InputEvent*>(events), capacity); }); }
+    int32_t bfForgeSetSceneLighting(uint64_t frame, const void* lights, uint32_t count, const float* ambient)
+    {
+        return Guard([&] {
+            Require(ambient && (count == 0 || lights) && count <= 65536,"Invalid scene light input/count.");
+            std::vector<forge::LightData> values(count);
+            if (count) std::memcpy(values.data(),lights,size_t(count)*sizeof(forge::LightData));
+            std::array<float,4> environment; std::memcpy(environment.data(),ambient,sizeof(environment));
+            Get<forge::Frame>(frame)->SetLighting(std::move(values),environment);
+        });
+    }
+    int32_t bfForgeGpuProfilingSupport(uint64_t window, double* period, uint32_t* bits)
+    { return Guard([&] { Require(period && bits,"Missing timestamp capability output."); auto support = Get<forge::RenderWindow>(window)->GpuTimestampSupport(); *period=support.periodNanoseconds; *bits=support.validBits; }); }
+    int32_t bfForgeSetGpuProfiling(uint64_t window, int32_t enabled)
+    { return Guard([&] { Require(enabled == 0 || enabled == 1,"Invalid profiling toggle."); Get<forge::RenderWindow>(window)->SetGpuProfiling(enabled != 0); }); }
+    int32_t bfForgeBeginGpuSection(uint64_t frame, const char* name)
+    { return Guard([&] { Require(name != nullptr,"Missing GPU pass label."); Get<forge::Frame>(frame)->BeginGpuSection(name); }); }
+    int32_t bfForgeEndGpuSection(uint64_t frame)
+    { return Guard([&] { Get<forge::Frame>(frame)->EndGpuSection(); }); }
+    int32_t bfForgeLabelGpuPass(uint64_t frame, const char* name)
+    { return Guard([&] { Require(name != nullptr,"Missing GPU pass label."); Get<forge::Frame>(frame)->LabelGpuPass(name); }); }
+    int32_t bfForgePeekGpuProfile(uint64_t window, BFForgeGpuProfile* header, int32_t* ready)
+    {
+        return Guard([&] {
+            Require(header && ready,"Missing GPU profile output."); *header = {}; *ready = 0;
+            uint64_t dropped = 0; const auto* profile = Get<forge::RenderWindow>(window)->PeekGpuProfile(dropped);
+            if (!profile) return;
+            uint32_t bytes = 0; for (const auto& pass : profile->passes) bytes += uint32_t(pass.name.size());
+            *header = {profile->serial,profile->milliseconds,dropped,uint32_t(profile->passes.size()),bytes}; *ready = 1;
+        });
+    }
+    int32_t bfForgeReadGpuProfile(uint64_t window, uint64_t serial, BFForgeGpuPass* passes, uint32_t capacity, uint8_t* labels, uint32_t labelCapacity)
+    {
+        return Guard([&] {
+            auto source = Get<forge::RenderWindow>(window);
+            // Deliberately do not poll again between Peek and Read: no pending capture may evict the peeked snapshot.
+            uint64_t unused = 0;
+            const auto* profile = source->PeekGpuProfile(unused,false);
+            Require(profile && profile->serial == serial,"GPU profile is no longer available.");
+            uint32_t bytes = 0; for (const auto& pass : profile->passes) bytes += uint32_t(pass.name.size());
+            Require(capacity >= profile->passes.size() && labelCapacity >= bytes && passes && (bytes == 0 || labels),"GPU profile output buffer too small.");
+            uint32_t index = 0, offset = 0;
+            for (const auto& pass : profile->passes)
+            {
+                const auto length = uint32_t(pass.name.size());
+                passes[index] = {pass.milliseconds,index,pass.kind,pass.width,pass.height,offset,length};
+                if (length) std::memcpy(labels+offset,pass.name.data(),length);
+                offset += length; ++index;
+            }
+            source->ConsumeGpuProfile(serial);
+        });
+    }
+    int32_t bfForgeFrameSize(uint64_t frame, uint32_t* width, uint32_t* height)
+    {
+        return Guard([&] { Require(width && height,"Missing frame dimensions."); auto size = Get<forge::Frame>(frame)->Size(); *width=size[0]; *height=size[1]; });
+    }
     int32_t bfForgeBeginFrame(uint64_t window, uint64_t* result)
     {
         return Result(result,[&]() -> uint64_t
@@ -234,6 +292,25 @@ extern "C"
             return Put(std::make_shared<forge::Texture>(Get<forge::RenderContext>(context)->CreateTexture(data)));
         });
     }
+    int32_t bfForgeCreateLayeredTexture(uint64_t context, uint32_t width, uint32_t height, uint32_t depth, uint32_t kind,
+        int32_t srgb, const uint8_t* pixels, uint64_t length, uint64_t* result)
+    {
+        return Result(result,[&]
+        {
+            const bool cube = kind == 2;
+            const auto slices = cube ? 6u : depth;
+            Require((kind == 1 || cube) && pixels && width && height && depth &&
+                (!cube || (width == height && depth == 1)) &&
+                uint64_t(width)*height <= SIZE_MAX/4/slices && uint64_t(width)*height*slices*4 == length,
+                "Invalid RGBA8 volume or cube texture memory or size.");
+            forge::TextureData data;
+            data.width = width; data.height = height; data.depth = depth; data.srgb = srgb != 0;
+            data.volume = kind == 1; data.cube = cube;
+            data.rgba.assign(pixels, pixels + size_t(length));
+            return Put(std::make_shared<forge::Texture>(Get<forge::RenderContext>(context)->CreateTexture(data)));
+        });
+    }
+
     int32_t bfForgeUpdateTexture(uint64_t texture, uint32_t width, uint32_t height, int32_t srgb, const uint8_t* pixels, uint64_t length)
     {
         return Guard([&]
@@ -335,7 +412,13 @@ extern "C"
     { return Result(result,[&] { return Put(std::make_shared<forge::Texture>(Get<forge::RenderTarget>(target)->ColorTexture(index))); }); }
     int32_t bfForgeReadRenderTargetColorRgba8(uint64_t target, uint32_t index, uint8_t* destination, uint64_t length)
     { return Guard([&] { Require(length <= SIZE_MAX,"Readback is too large."); Get<forge::RenderTarget>(target)->ReadColorRgba8(destination,size_t(length),index); }); }
-    int32_t bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options)
+    int32_t bfForgeTextureWithSampler(uint64_t texture, uint32_t filter, uint32_t u, uint32_t v, uint64_t* result)
+    {
+        return Result(result,[&] { SamplerProperties options{}; options.minFilter = options.magFilter = options.mipmapFilter = static_cast<Filter>(filter);
+            options.addressU = static_cast<SamplerAddressMode>(u); options.addressV = static_cast<SamplerAddressMode>(v); options.addressW = SamplerAddressMode::ClampToEdge; options.maxLod = 0;
+            return Put(std::make_shared<forge::Texture>(Get<forge::Texture>(texture)->WithSampler(options))); });
+    }
+    int32_t bfForgeBeginPassAttachments(uint64_t frame, uint64_t target, const BFForgePassOptions* options, const BFForgeColorAttachment* colors, uint32_t count)
     {
         return Guard([&]
         {
@@ -343,10 +426,19 @@ extern "C"
             p.colorLoad = static_cast<AttachmentLoadOperation>(options->colorLoad); p.depthLoad = static_cast<AttachmentLoadOperation>(options->depthLoad); p.stencilLoad = static_cast<AttachmentLoadOperation>(options->stencilLoad);
             p.colorStore = static_cast<AttachmentStoreOperation>(options->colorStore); p.depthStore = static_cast<AttachmentStoreOperation>(options->depthStore); p.stencilStore = static_cast<AttachmentStoreOperation>(options->stencilStore);
             p.clearDepth = options->clearDepth; p.clearStencil = options->clearStencil;
+            Require(count <= 8 && (count == 0 || colors),"Invalid color attachment options.");
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                forge::ColorAttachmentOptions color{}; color.load = static_cast<AttachmentLoadOperation>(colors[i].load); color.store = static_cast<AttachmentStoreOperation>(colors[i].store);
+                for (uint32_t j = 0; j < 4; ++j) { color.clear[j] = colors[i].clear[j]; color.clearUint[j] = colors[i].clearUint[j]; }
+                p.colors.push_back(color);
+            }
             auto destination = target ? Get<forge::RenderTarget>(target) : nullptr;
             Get<forge::Frame>(frame)->BeginPass(destination.get(),p);
         });
     }
+    int32_t bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options)
+    { return bfForgeBeginPassAttachments(frame,target,options,nullptr,0); }
     int32_t bfForgeReadRenderTargetRgba8(uint64_t target, uint8_t* destination, uint64_t length)
     { return Guard([&] { Require(length <= SIZE_MAX,"Readback is too large."); Get<forge::RenderTarget>(target)->ReadColorRgba8(destination,size_t(length)); }); }
     int32_t bfForgeEndPass(uint64_t frame) { return Guard([&] { Get<forge::Frame>(frame)->EndPass(); }); }
@@ -381,8 +473,31 @@ extern "C"
     }
     int32_t bfForgeSetMaterialParameters(uint64_t owner, const uint8_t* data, uint32_t length) { return Guard([&] { Get<forge::Material>(owner)->SetParameters(data,length); }); }
     int32_t bfForgeSetComputeParameters(uint64_t owner, const uint8_t* data, uint32_t length) { return Guard([&] { Get<forge::ComputeProgram>(owner)->SetParameters(data,length); }); }
+    int32_t bfForgeCreateStorageBuffer(uint64_t context, const uint32_t* words, uint64_t count, uint64_t* result)
+    {
+        return Result(result,[&] { Require(count <= SIZE_MAX,"Invalid storage buffer size.");
+            return Put(Get<forge::RenderContext>(context)->CreateStorageBuffer(words,size_t(count))); });
+    }
+    int32_t bfForgeRetainStorageBuffer(uint64_t buffer, uint64_t* result)
+    { return Result(result,[&] { return Put(Get<Buffer>(buffer)); }); }
+    int32_t bfForgeSetMaterialStorageBuffer(uint64_t owner, uint64_t buffer)
+    { return Guard([&] { Get<forge::Material>(owner)->SetStorageBuffer(buffer ? Get<Buffer>(buffer) : nullptr); }); }
+    int32_t bfForgeSetComputeStorageBuffer(uint64_t owner, uint64_t buffer)
+    { return Guard([&] { Get<forge::ComputeProgram>(owner)->SetStorageBuffer(buffer ? Get<Buffer>(buffer) : nullptr); }); }
     int32_t bfForgeSetMaterialTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::Material>(owner)->SetTextureParameter(index,value.get()); }); }
     int32_t bfForgeSetComputeTextureParameter(uint64_t owner, uint32_t index, uint64_t texture) { return Guard([&] { auto value = texture ? Get<forge::Texture>(texture) : nullptr; Get<forge::ComputeProgram>(owner)->SetTextureParameter(index,value.get()); }); }
+    int32_t bfForgeCreateComputeBuffer(uint64_t context, uint32_t words, uint64_t* result)
+    { return Result(result,[&] { return Put(Get<forge::RenderContext>(context)->CreateComputeBuffer(words)); }); }
+    int32_t bfForgeDispatchBuffer(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids, uint64_t work, uint64_t offset)
+    {
+        return Guard([&] {
+            auto c = color ? Get<forge::Texture>(color) : nullptr;
+            auto d = depth ? Get<forge::Texture>(depth) : nullptr;
+            auto i = ids ? Get<forge::Texture>(ids) : nullptr;
+            Get<forge::Frame>(frame)->Dispatch(*Get<forge::ComputeProgram>(program), *Get<forge::RenderTarget>(target),
+                x,y,z,index,c.get(),d.get(),i.get(),Get<Buffer>(work),offset);
+        });
+    }
     int32_t bfForgeDispatchWithIds(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t index, uint64_t color, uint64_t depth, uint64_t ids)
     { return Guard([&] { auto c = color ? Get<forge::Texture>(color) : nullptr; auto d = depth ? Get<forge::Texture>(depth) : nullptr; auto i = ids ? Get<forge::Texture>(ids) : nullptr;
         Get<forge::Frame>(frame)->Dispatch(*Get<forge::ComputeProgram>(program),*Get<forge::RenderTarget>(target),x,y,z,index,c.get(),d.get(),i.get()); }); }
@@ -408,6 +523,8 @@ extern "C"
         return Guard([&] { forge::RenderView view; view.view = Matrix(matrix); view.verticalFovRadians = fov;
             view.nearPlane = nearPlane; view.farPlane = farPlane; view.clearColor = Color(clear); Get<forge::Frame>(frame)->SetView(view); });
     }
+    int32_t bfForgeSetShaderTime(uint64_t frame, float seconds)
+    { return Guard([&] { Get<forge::Frame>(frame)->SetShaderTime(seconds); }); }
     int32_t bfForgeDraw(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix)
     { return Guard([&] { Get<forge::Frame>(frame)->Draw(*Get<forge::Mesh>(mesh),*Get<forge::Material>(material),Matrix(matrix)); }); }
     int32_t bfForgeDrawWithUv(uint64_t frame, uint64_t mesh, uint64_t material, const float* matrix, const float* uvTransform)

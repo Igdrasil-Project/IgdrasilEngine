@@ -1,0 +1,44 @@
+Shader "ScrollDiagnostic"
+{
+    Properties
+    {
+        [Range(0, 1)] Float Gain = 0.25
+        Vector4 Tint = (1, 1, 1, 1)
+        [Enum("X", "Y", "Z", "W")] Int RoughnessIndex = 0
+        [Linear] Texture2D Albedo = "white"
+    }
+    RenderTarget "Computed"
+    {
+        ColorFormats Rgba8
+        DepthFormat None
+        Storage On
+    }
+    RenderTarget "Image"
+    {
+        ColorFormats Rgba8
+        DepthFormat None
+    }
+    Pass "Compute"
+    {
+        Target "Computed"
+        Draw Compute
+        Dispatch Auto
+        Compute = """
+        void main(uint3 id : SV_DispatchThreadID)
+        {
+            RuneStore(id.xy, float4(Gain, Albedo.SampleLevel(float2(0.5), 0).g, RoughnessIndex / 4.0, 1) * Tint);
+        }
+        """
+    }
+    Pass "Copy"
+    {
+        Target "Image"
+        InputColor "Computed"
+        Draw Fullscreen
+        DepthTest Off
+        DepthWrite Off
+        Fragment = """
+        float4 main(float2 uv : TEXCOORD0) : SV_Target { return RuneSampleColor(uv); }
+        """
+    }
+}

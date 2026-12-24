@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+Extensions/VSCode/node_modules/
+Extensions/VSCode/server/
+Extensions/VSCode/syntaxes/
+Extensions/VSCode/language-configuration.json
+Extensions/VSCode/slang-language-configuration.json
+Extensions/VSCode/SLANG-GRAMMAR-LICENSE.txt
+Extensions/VSCode/APACHE-2.0.txt
+Extensions/VSCode/THIRD-PARTY-NOTICES.md
+Extensions/Rider/build/

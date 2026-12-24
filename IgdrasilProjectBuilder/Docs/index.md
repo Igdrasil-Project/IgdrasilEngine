@@ -240,6 +240,33 @@ need an external compiler; retain it with `bundleSlangCompiler: true` if needed.
 This option is independent of `selfContained` and of the legacy OpenGL
 `CompileShaders` asset-pipeline option.
 
+### Per-shader compilation
+
+Put a YAML file alongside the shader, such as `planet.rune.yml` for `planet.rune`.
+
+```yaml
+ShaderCompilation: Startup
+```
+
+- `Default` follows `precompileShaders` at build time. Source assets are eligible for startup warmup.
+- `Build` packs SPIR-V for this asset even when the project default is off.
+- `Startup` packs source and lets `IgdrasilUniversalLoader.PrecompileShaders`
+  replace the asset in memory with a compiled definition during loading.
+- `OnDemand` packs source and skips startup warmup. The material compiles
+  when a caller first asks for it.
+
+Set `bundleSlangCompiler: true` for distributions that use `Startup` or
+`OnDemand` and need to ship the compiler. Package referenced stage source using
+the Rune shader definition. Source that relies on external Slang includes or
+modules needs those dependencies to be available at runtime.
+
+Forge stores self-contained, non-debug SPIR-V stages in a shared per-user cache
+after a successful Slang compilation. If that location is unwritable, Forge
+can use the application-local cache. Packaging, startup warmup and first use
+can reuse the same artifact when the Slang installation, stage source and target
+options match. A shader that resolves source includes or imports is compiled
+each time so changes to those dependencies take effect.
+
 ## Prebuilt native libraries
 
 Omit `bifrostNativeLibraryPath` to use automatic native output locations and build

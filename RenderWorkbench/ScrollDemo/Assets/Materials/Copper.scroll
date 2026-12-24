@@ -1,0 +1,6 @@
+version: 1
+name: Copper
+parent: Materials/Default
+parameters:
+  Tint: [0.95, 0.64, 0.54, 1]
+  Gain: 0.3

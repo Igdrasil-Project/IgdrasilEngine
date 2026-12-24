@@ -3,6 +3,7 @@
 #include <vector>
 #include "../Matrix4.h"
 #include <memory>
+namespace bifrost { class Buffer; }
 namespace bifrost::forge::detail
 {
     struct MeshState; struct MaterialState; struct TextureState; struct InstanceBufferState;
@@ -18,6 +19,7 @@ namespace bifrost::forge::detail
         uint32_t instanceCount = 0;
         std::shared_ptr<TextureState> depthTexture, idTexture;
         std::shared_ptr<const std::vector<uint8_t>> parameters;
+        std::shared_ptr<Buffer> storage;
         std::array<std::shared_ptr<TextureState>,8> textureParameters{};
         std::array<uint32_t,4> identity{};
     };

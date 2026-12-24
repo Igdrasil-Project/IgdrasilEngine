@@ -1,0 +1,60 @@
+Shader "Volume Demo Probe"
+{
+    Properties
+    {
+        UInt VolumeDepthEncoding = 0
+        UIntTexture2D VolumeIntervals0 = ""
+        UIntTexture2D VolumeIntervals1 = ""
+        UIntTexture2D VolumeIntervals2 = ""
+        UIntTexture2D VolumeIntervals3 = ""
+        UIntTexture2D VolumeIntervals4 = ""
+        UIntTexture2D VolumeDescriptors = ""
+    }
+
+    Pass "Scene"
+    {
+        DepthTest Off
+        DepthWrite Off
+        DepthTexture On
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position { return float4(position.xy, 0, 1); }
+        """
+
+        Fragment = """
+            uint4 main(float4 position : SV_Position) : SV_Target0
+            {
+                int3 pixel = int3(int2(position.xy), 0);
+                return uint4(asuint(RuneColor.Load(pixel).xyz), asuint(RuneDepth.Load(pixel).r));
+            }
+        """
+    }
+
+    Pass "Volume"
+    {
+        DepthTest Off
+        DepthWrite Off
+        DepthTexture On
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position { return float4(position.xy, 0, 1); }
+        """
+
+        Fragment = """
+            uint4 main(float4 position : SV_Position) : SV_Target0
+            {
+                uint2 pixel = uint2(position.xy);
+                RuneVolumeRay ray = RuneGetVolumeRay(pixel);
+                uint count = RuneGetVolumeIntervalCount(pixel);
+                if (count == 0) return uint4(0);
+                RuneVolumeInterval interval = RuneGetVolumeInterval(pixel, count - 1);
+                RuneVolumeDescriptor medium = RuneGetVolumeDescriptor(interval.DescriptorIndex);
+                uint flags = count | (RuneVolumeOverflowed(pixel) ? 256u : 0u);
+                // The center ray must point straight forward from the origin.
+                if (length(ray.Origin) < 0.001 && ray.Direction.z < -0.999) flags |= 512u;
+                return uint4(flags, medium.VolumeID, medium.MediumParametersIndex,
+                             asuint(RuneGetOpaqueDistance(pixel)));
+            }
+        """
+    }
+}

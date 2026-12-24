@@ -1,4 +1,4 @@
-﻿using SynLex.Utils;
+using SynLex.Utils;
 
 namespace SynLex.LexicalAnalysis.Rules;
 
@@ -21,18 +21,18 @@ public class SimpleSublineLexerRule(
             return (0, null);
 
         // Ищем самое длинное совпадение, начиная с текущей позиции
-        var depth = _trie.ContainStartMaxDepth(content[position..]);
-        if (depth < 0) 
+        var depth = _trie.ContainStartMaxDepth(content.AsSpan(position));
+        if (depth <= 0) 
             return (0, null);
 
         // Правило совпало
         onMatch?.Invoke(context);
         
-        var position_obj = positionProvider?.Invoke(context) ?? new TextPosition(0, 0);
+        var tokenPosition = positionProvider?.Invoke(context) ?? new TextPosition(0, 0);
         var token = new Token(
             content[position..(position + depth)],
             type,
-            position_obj
+            tokenPosition
         );
 
         return (depth, token);

@@ -1,4 +1,5 @@
 #include "RenderContext.h"
+#include "Detail/SceneShaderResources.h"
 #include "Detail/WindowState.h"
 #include "Detail/MeshState.h"
 #include "Detail/TextureState.h"
@@ -11,6 +12,7 @@
 #include "../Core/Images/Image.h"
 #include "../Core/Commands/CommandBuffer.h"
 #include "../Core/Shaders/Shader.h"
+#include "../Utils/BifrostLogging.h"
 #include <climits>
 #include <cstring>
 #include <cmath>
@@ -106,28 +108,78 @@ namespace bifrost::forge
     Texture RenderContext::CreateTexture(const TextureData& data)
     {
         _state->RequireDevice();
-        if (!data.width || !data.height || uint64_t(data.width) * data.height > SIZE_MAX / 4 ||
-            uint64_t(data.width) * data.height * 4 != data.rgba.size()) throw std::invalid_argument("Texture needs tightly packed width*height RGBA8 pixels.");
+        const auto layers = data.cube ? 6u : 1u;
+        const auto slices = data.cube ? layers : data.depth;
+        if (!data.width || !data.height || !data.depth ||
+            (data.cube && (data.width != data.height || data.depth != 1)) ||
+            uint64_t(data.width) * data.height > SIZE_MAX / 4 / slices ||
+            uint64_t(data.width) * data.height * slices * 4 != data.rgba.size())
+            throw std::invalid_argument("Texture needs tightly packed RGBA8 pixels for every slice or face.");
         auto state = std::make_shared<detail::TextureState>(); state->owner = _state;
         state->width = data.width; state->height = data.height; state->srgb = data.srgb;
-        ImageProperties p{}; p.extent = {data.width,data.height,1}; p.format = data.srgb ? Format::R8G8B8A8Srgb : Format::R8G8B8A8Unorm;
+        ImageProperties p{}; p.extent = {data.width,data.height,data.depth};
+        p.type = data.depth == 1 && !data.volume ? ImageType::Image2D : ImageType::Image3D;
+        p.arrayLayers = layers;
+        p.cubeCompatible = data.cube;
+        p.format = data.srgb ? Format::R8G8B8A8Srgb : Format::R8G8B8A8Unorm;
         p.usage = ImageUsageFlags::TransferDst | ImageUsageFlags::Sampled; state->image = &_state->device->CreateImage(p);
         _state->Upload(data.rgba.data(), data.rgba.size(), [&](CommandBuffer& commands, Buffer& staging)
         {
             ImageMemoryBarrier image{}; image.image = state->image; image.newLayout = ImageLayout::TransferDestinationOptimal;
-            image.destinationAccess = AccessFlags::TransferWrite;
+            image.destinationAccess = AccessFlags::TransferWrite; image.subresource.layerCount = layers;
             PipelineBarrierInfo begin{}; begin.sourceStages = PipelineStage::TopOfPipe; begin.destinationStages = PipelineStage::Transfer;
             begin.imageBarriers = {image}; commands.PipelineBarrier(begin);
-            BufferImageCopyRegion copy{}; copy.imageExtent = p.extent; commands.CopyBufferToImage(staging, *state->image, image.newLayout, {copy});
+            BufferImageCopyRegion copy{}; copy.imageExtent = p.extent;
+            copy.imageSubresource.layerCount = layers;
+            commands.CopyBufferToImage(staging, *state->image, image.newLayout, {copy});
             image.oldLayout = image.newLayout; image.newLayout = ImageLayout::ShaderReadOnlyOptimal;
             image.sourceAccess = AccessFlags::TransferWrite; image.destinationAccess = AccessFlags::ShaderRead;
             PipelineBarrierInfo ready{}; ready.sourceStages = PipelineStage::Transfer; ready.destinationStages = PipelineStage::AllCommands;
             ready.imageBarriers = {image}; commands.PipelineBarrier(ready);
         });
-        ImageViewProperties view{}; view.image = state->image; state->view = &_state->device->CreateImageView(view);
+        ImageViewProperties view{}; view.image = state->image;
+        view.type = data.cube ? ImageViewType::Cube : p.type == ImageType::Image3D ? ImageViewType::Image3D : ImageViewType::Image2D;
+        view.subresource.layerCount = layers; state->view = &_state->device->CreateImageView(view);
         SamplerProperties sampler{}; sampler.maxLod = 0; state->sampler = &_state->device->CreateSampler(sampler);
         Texture result; result._state = std::move(state); return result;
     }
+    std::shared_ptr<Buffer> RenderContext::CreateComputeBuffer(size_t words)
+    {
+        _state->RequireDevice();
+        if (!words || words > _state->device->getParent()->getProperties().limits.maxStorageBufferRange / 4)
+            throw std::invalid_argument("Compute buffer exceeds storage range.");
+        BufferProperties p{};
+        p.size = words * 4;
+        p.usage = BufferUsage::Storage | BufferUsage::Indirect;
+        p.requiredMemory = MemoryProperty::DeviceLocal;
+        auto& buffer = _state->device->CreateBuffer(p);
+        return std::shared_ptr<Buffer>(&buffer, [owner = _state](Buffer* released)
+        {
+            try { owner->device->DestroyResource(*released); }
+            catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
+        });
+    }
+    std::shared_ptr<Buffer> RenderContext::CreateStorageBuffer(const uint32_t* words, size_t count)
+    {
+        _state->RequireDevice();
+        const auto limit = _state->device->getParent()->getProperties().limits.maxStorageBufferRange;
+        if (!words || !count || count > limit / sizeof(uint32_t))
+            throw std::invalid_argument("Storage buffer size must be within maxStorageBufferRange.");
+        BufferProperties p{}; p.size = count * sizeof(uint32_t); p.usage = BufferUsage::Storage;
+        p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
+        auto& buffer = _state->device->CreateBuffer(p);
+        auto resource = std::shared_ptr<Buffer>(&buffer, [owner = _state](Buffer* released)
+        {
+            try { owner->device->DestroyResource(*released); }
+            catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
+        });
+        auto& memory = buffer.getMemory();
+        std::memcpy(memory.Map(), words, p.size);
+        memory.Flush(0, p.size);
+        memory.Unmap();
+        return resource;
+    }
+
     Material RenderContext::CreateMaterial(const MaterialDescription& description)
     {
         _state->RequireDevice();
@@ -154,6 +206,7 @@ namespace bifrost::forge
             program->depthStencil = description.depthStencil;
             program->premultipliedAlphaBlend = description.premultipliedAlphaBlend; program->instanced = description.instanced;
             program->vertex = &_state->device->CreateShader(description.vertexShader);
+            program->usesSceneResources = detail::UsesSceneResources(description.vertexShader) || detail::UsesSceneResources(description.fragmentShader);
             program->fragment = &_state->device->CreateShader(description.fragmentShader);
             _state->programs[key] = program; state->program = std::move(program);
         }

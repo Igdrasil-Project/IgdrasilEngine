@@ -80,21 +80,23 @@ internal static class ForgePropertiesScenario
         }
         """";
 
-    internal static void Run(string compilerPath)
+    internal static void Run(string compilerPath,bool textualEnums=false)
     {
         var errors = new ConcurrentQueue<string>();
         ForgeLogging.SetCallback(message => { if (message.Level >= ForgeLogLevel.Error) errors.Enqueue(message.Message); });
-        try { RunCore(compilerPath); }
+        try { RunCore(compilerPath,textualEnums); }
         finally { ForgeLogging.SetCallback(null); }
         if (!errors.IsEmpty) throw new InvalidOperationException(string.Join("\n",errors.Distinct().Take(8)));
     }
 
-    private static void RunCore(string compilerPath)
+    private static void RunCore(string compilerPath,bool textualEnums)
     {
         var device = Environment.GetEnvironmentVariable("IGDRASIL_TEST_VULKAN_DEVICE");
         using var context = string.IsNullOrWhiteSpace(device) ? ForgeContext.CreateVulkan(true) : ForgeContext.CreateVulkan(device,true);
         using var window = context.OpenWindow(new ForgeWindowOptions { Width = 32, Height = 32, Title = "Rune properties" });
-        var shader = RuneShaderDefinition.Parse(Source);
+        var source=textualEnums?Source.Replace("Int Mode = -7","[Enum(\"Negative\" = -7,\"Positive\" = 4)] Int Mode = -7")
+            .Replace("UInt Count = 11","[Enum(\"Small\" = 1,\"Existing\" = 11)] UInt Count = 11"):Source;
+        var shader = RuneShaderDefinition.Parse(source);
         var compiler = VulkanShaderCompilerLibraryFactory.CreateForgeCompiler(compilerPath);
         var graphics = compiler.Compile(shader,"Graphics");
         var compute = compiler.CompileCompute(shader,"Compute");
@@ -107,6 +109,7 @@ internal static class ForgePropertiesScenario
         foreach (var isCompute in new[] { false, true })
         {
             using ForgeParameterizedObject owner = isCompute ? context.CreateComputeProgram(compute) : context.CreateMaterial(graphics);
+            if(textualEnums) {owner.SetEnum("Mode","Positive"); owner.SetEnum("Mode","Negative"); owner.SetEnum("Count","Existing");}
             using (var missing = window.BeginFrame() ?? throw new InvalidOperationException("No missing-texture frame."))
             {
                 try
@@ -147,6 +150,7 @@ internal static class ForgePropertiesScenario
             new ShaderPassDefinition("Compute",[ShaderStageDefinition.FromSpirV(ShaderType.ComputeShader,compute.Shader.Code)],shader.Passes[0].RenderState,shader.Passes[0].Execution),
             new ShaderPassDefinition("Graphics",[ShaderStageDefinition.FromSpirV(ShaderType.VertexShader,graphics.Vertex.Code),ShaderStageDefinition.FromSpirV(ShaderType.FragmentShader,graphics.Fragment.Code)],shader.Passes[1].RenderState,shader.Passes[1].Execution)],shader.RenderTargets);
         using var pipeline = context.CreateRenderPipeline(compiled,VulkanShaderCompilerLibraryFactory.CreateForgeCompiler("missing-slangc"));
+        if(textualEnums) pipeline.Parameters.SetEnum("Mode","Negative");
         using (var red = context.CreateTexture(1,1,[102,0,0,255],false)) pipeline.Parameters.LoadTextures(_ => red);
         pipeline.Parameters.SetFloat("Gain",.25f);
         pipeline.GetParameters("Compute").SetFloat("Gain",.9f); // A later shared change overwrites this override.

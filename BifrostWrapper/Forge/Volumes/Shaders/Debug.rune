@@ -1,0 +1,81 @@
+Shader "Forge Volume Debug"
+{
+    Properties
+    {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
+        [Enum("Mask", "Count", "EntryDistance", "ExitDistance", "Length", "VolumeID", "Overflow", "MediumImplementationID", "MediumInstanceIndex", "Overlap")]
+        UInt DebugMode = 0
+        UInt IntervalIndex = 0
+        Float DistanceScale = 10
+        UInt VolumeDepthEncoding = 0
+        UIntTexture2D VolumeIntervals0 = ""
+        UIntTexture2D VolumeIntervals1 = ""
+        UIntTexture2D VolumeIntervals2 = ""
+        UIntTexture2D VolumeIntervals3 = ""
+        UIntTexture2D VolumeIntervals4 = ""
+        UIntTexture2D VolumeDescriptors = ""
+    }
+
+    Pass "Inspect"
+    {
+        DepthTest Off
+        DepthWrite Off
+        DepthTexture On
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position { return float4(position.xy, 0, 1); }
+        """
+
+        Fragment = """
+            uint Hash(uint x)
+            {
+                x ^= x >> 16;
+                x *= 0x7feb352du;
+                x ^= x >> 15;
+                x *= 0x846ca68bu;
+                return x ^ (x >> 16);
+            }
+
+            float4 main(float4 position : SV_Position) : SV_Target0
+            {
+                uint2 pixel = uint2(position.xy);
+                float4 scene = RuneColor.Load(int3(pixel, 0));
+                uint count = RuneGetVolumeIntervalCount(pixel);
+                if (DebugMode == 6)
+                    return RuneVolumeOverflowed(pixel) ? float4(1, 0, 0.75, 1) : scene;
+                if (count == 0) return scene;
+                if (DebugMode == 9)
+                {
+                    float farthestExit = 0;
+                    for (uint i = 0; i < count; ++i)
+                    {
+                        RuneVolumeInterval candidate = RuneGetVolumeInterval(pixel, i);
+                        if (candidate.EntryDistance < farthestExit) return float4(1, 0.55, 0.1, 1);
+                        farthestExit = max(farthestExit, candidate.ExitDistance);
+                    }
+                    return scene;
+                }
+                if (DebugMode == 0) return float4(0.1, 0.85, 0.45, 1);
+                if (DebugMode == 1) return float4(float3(count / 4.0, count / 8.0, 1 - count / 4.0), 1);
+
+                RuneVolumeInterval interval = RuneGetVolumeInterval(pixel, IntervalIndex);
+                if (interval.VolumeID == 0) return scene;
+                if (DebugMode == 5 || DebugMode == 7 || DebugMode == 8)
+                {
+                    RuneVolumeDescriptor descriptor = RuneGetVolumeDescriptor(interval.DescriptorIndex);
+                    uint key = DebugMode == 7 ? descriptor.MediumImplementationID : DebugMode == 8 ? descriptor.MediumInstanceIndex : descriptor.VolumeID;
+                    uint color = Hash(key + 1);
+                    return float4(float3(color & 255, (color >> 8) & 255, (color >> 16) & 255) / 255.0, 1);
+                }
+
+                float distance = DebugMode == 2 ? interval.EntryDistance
+                    : DebugMode == 3 ? interval.ExitDistance : interval.ExitDistance - interval.EntryDistance;
+                return float4(saturate(distance / max(DistanceScale, 0.0001)).xxx, 1);
+            }
+        """
+    }
+}

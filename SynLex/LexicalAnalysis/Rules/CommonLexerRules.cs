@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace SynLex.LexicalAnalysis.Rules;
 
 /// <summary>
@@ -7,6 +5,8 @@ namespace SynLex.LexicalAnalysis.Rules;
 /// </summary>
 public static class CommonLexerRules
 {
+    public static ILexerRule SkipWhitespace() => new SkipLexerRule(new RegexLexerRule(@"\s+", 0));
+
     public static ILexerRule Identifier(int tokenType) =>
         new RegexLexerRule(@"[a-zA-Z_][a-zA-Z0-9_]*", tokenType);
 
@@ -76,94 +76,4 @@ public static class CommonLexerRules
     /// </summary>
     public static ILexerRule Operators(string[] operators, int tokenType) =>
         new SimpleSublineLexerRule(operators, tokenType);
-}
-
-/// <summary>
-/// Правило лексера для регулярных выражений
-/// Применяет регулярное выражение к началу текста с текущей позиции
-/// и создает токен при совпадении
-/// </summary>
-public class RegexLexerRule : ILexerRule
-{
-    private readonly Regex _regex;
-    private readonly int _tokenType;
-
-    /// <summary>
-    /// Создаёт правило лексера на основе регулярного выражения
-    /// </summary>
-    /// <param name="pattern">Паттерн регулярного выражения (без якоря ^)</param>
-    /// <param name="tokenType">Тип создаваемого токена</param>
-    public RegexLexerRule(string pattern, int tokenType)
-    {
-        _regex = new Regex("^(" + pattern + ")", RegexOptions.Compiled);
-        _tokenType = tokenType;
-    }
-
-    /// <summary>
-    /// Применяет правило к тексту на заданной позиции
-    /// </summary>
-    /// <param name="content">Исходный текст</param>
-    /// <param name="position">Текущая позиция в тексте</param>
-    /// <param name="context">Контекст лексера</param>
-    /// <returns>Кортеж: сдвиг позиции и созданный токен (или null если правило не применимо)</returns>
-    public (int shift, Token? token) Apply(string content, int position, Dictionary<string, object> context)
-    {
-        if (position >= content.Length)
-            return (0, null);
-
-        var match = _regex.Match(content[position..]);
-        if (!match.Success)
-            return (0, null);
-
-        var matchedText = match.Groups[1].Value;
-        var token = new Token(matchedText, _tokenType, new TextPosition(1, position + 1));
-        return (matchedText.Length, token);
-    }
-}
-
-/// <summary>
-/// Правило лексера для ключевых слов (проверяет границы слов)
-/// Проверяет совпадение с набором ключевых слов, учитывая границы слов
-/// </summary>
-public class KeywordLexerRule : ILexerRule
-{
-    private readonly HashSet<string> _keywords;
-    private readonly int _tokenType;
-    private readonly Regex _wordBoundary;
-
-    /// <summary>
-    /// Создаёт правило лексера для ключевых слов
-    /// </summary>
-    /// <param name="keywords">Массив ключевых слов для поиска</param>
-    /// <param name="tokenType">Тип создаваемого токена</param>
-    public KeywordLexerRule(string[] keywords, int tokenType)
-    {
-        _keywords = new HashSet<string>(keywords);
-        _tokenType = tokenType;
-        
-        // Создаём регулярное выражение для поиска слов
-        var pattern = string.Join("|", keywords.Select(Regex.Escape));
-        _wordBoundary = new Regex($"^({pattern})\\b", RegexOptions.Compiled);
-    }
-
-    /// <summary>
-    /// Применяет правило к тексту на заданной позиции
-    /// </summary>
-    /// <param name="content">Исходный текст</param>
-    /// <param name="position">Текущая позиция в тексте</param>
-    /// <param name="context">Контекст лексера</param>
-    /// <returns>Кортеж: сдвиг позиции и созданный токен (или null если правило не применимо)</returns>
-    public (int shift, Token? token) Apply(string content, int position, Dictionary<string, object> context)
-    {
-        if (position >= content.Length)
-            return (0, null);
-
-        var match = _wordBoundary.Match(content[position..]);
-        if (!match.Success)
-            return (0, null);
-
-        var matchedText = match.Groups[1].Value;
-        var token = new Token(matchedText, _tokenType, new TextPosition(1, position + 1));
-        return (matchedText.Length, token);
-    }
 }

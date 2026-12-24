@@ -1,8 +1,10 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using IgdrasilEngine.Engine.Attributes;
 using IgdrasilEngine.Engine.Bifrost.Enums;
 using IgdrasilEngine.Engine.Bifrost.Primitives.Shaders;
 using IgdrasilEngine.Engine.Bifrost.Shaders.Models;
+using IgdrasilEngine.RuneTooling.Core.Lexer;
 
 namespace IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 
@@ -11,10 +13,14 @@ namespace IgdrasilEngine.Engine.Bifrost.Shaders.Rune.Syntax;
 /// </summary>
 public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IShaderDefinitionSource
 {
-    private readonly List<ShaderPropertyDefinition> _properties;
-    private readonly List<ShaderBindingDefinition> _bindings;
-    private readonly List<ShaderPassDefinition> _passes;
-    private readonly List<ShaderRenderTargetDefinition> _renderTargets;
+    [SerializableField] private readonly List<ShaderPropertyDefinition> _properties;
+    [SerializableField] private readonly List<ShaderBindingDefinition> _bindings;
+    [SerializableField] private readonly List<ShaderPassDefinition> _passes;
+    [SerializableField] private readonly List<ShaderRenderTargetDefinition> _renderTargets;
+
+    private RuneShaderDefinition() : this(null, [], [], [], [])
+    {
+    }
 
     /// <summary>
     /// Initializes a new Rune shader definition from passes only.
@@ -37,7 +43,9 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         IEnumerable<ShaderPropertyDefinition> properties,
         IEnumerable<ShaderBindingDefinition> bindings,
         IEnumerable<ShaderPassDefinition> passes)
-        : this(name, properties, bindings, passes, []) { }
+        : this(name, properties, bindings, passes, [])
+    {
+    }
 
     /// <summary>Creates a Rune shader with named render targets.</summary>
     /// <param name="name">Shader name.</param>
@@ -46,7 +54,8 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     /// <param name="passes">Passes in declaration order.</param>
     /// <param name="renderTargets">Named render targets.</param>
     public RuneShaderDefinition(string? name, IEnumerable<ShaderPropertyDefinition> properties,
-        IEnumerable<ShaderBindingDefinition> bindings, IEnumerable<ShaderPassDefinition> passes, IEnumerable<ShaderRenderTargetDefinition> renderTargets)
+        IEnumerable<ShaderBindingDefinition> bindings, IEnumerable<ShaderPassDefinition> passes,
+        IEnumerable<ShaderRenderTargetDefinition> renderTargets)
     {
         Name = name;
         _properties = properties.ToList();
@@ -67,12 +76,22 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         _bindings = parsed._bindings;
         _passes = parsed._passes;
         _renderTargets = parsed._renderTargets;
+        _imports = parsed._imports;
+        _modules = parsed._modules;
+        _stageModules = parsed._stageModules;
+        _instanceSchemas = parsed._instanceSchemas;
+        _linkedImplementations = parsed._linkedImplementations;
+        IsAbstract = parsed.IsAbstract;
+        Parent = parsed.Parent;
+        _authoredSource = parsed._authoredSource;
+        _parentPaths.AddRange(parsed._parentPaths);
     }
 
     /// <summary>
     /// Gets the shader name.
     /// </summary>
-    public string? Name { get; }
+    [SerializableField]
+    public string? Name { get; private set; }
 
     /// <inheritdoc />
     public IReadOnlyList<ShaderPropertyDefinition> Properties => _properties;
@@ -82,6 +101,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
 
     /// <inheritdoc />
     public IReadOnlyList<ShaderPassDefinition> Passes => _passes;
+
     /// <inheritdoc />
     public IReadOnlyList<ShaderRenderTargetDefinition> RenderTargets => _renderTargets.AsReadOnly();
 
@@ -96,21 +116,91 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     /// <returns>The parsed Rune shader definition.</returns>
     public static RuneShaderDefinition Parse(string text, string? sourcePath = null)
     {
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        try
+        {
+            return ParseWithSourceLocations(text, sourcePath);
+        }
+        catch (RuneSyntaxException error)
+        {
+            throw new FormatException(error.Message, error);
+        }
+    }
+
+    /// <summary>Uses the same strict parser, retaining location-bearing failures for editor recovery.</summary>
+    /// <param name="text">Rune document contents.</param>
+    /// <param name="sourcePath">File path or document URI.</param>
+    /// <param name="readModule">Optional reader for canonical absolute paths of modules and base definitions.</param>
+    /// <returns>The same runtime shader definition model.</returns>
+    public static RuneShaderDefinition ParseWithSourceLocations(string text, string? sourcePath = null,
+        Func<string, string>? readModule = null) =>
+        ParseLinked(text, sourcePath, readModule);
+
+    /// <summary>Explicit legacy parser for migration comparisons only.</summary>
+    public static RuneShaderDefinition ParseLegacy(string text, string? sourcePath = null, Func<string, string>? readModule = null) =>
+        ParseDocument(text, sourcePath, readModule ?? File.ReadAllText, []);
+
+    private static RuneShaderDefinition ParseDocument(string text, string? sourcePath, Func<string, string> read,
+        List<string> inheritance)
+    {
+        var path = GetDefinitionPath(sourcePath);
+        if (path is not null && inheritance.Contains(path, DefinitionPathComparer))
+            throw new FormatException("Cyclic shader inheritance: " + string.Join(" -> ", inheritance.Append(path)));
+        if (path is not null) inheritance.Add(path);
+
+        var source = new IgdrasilEngine.RuneTooling.Core.RuneSourceText(sourcePath ?? "untitled:rune", text);
+        var lexical = RuneLexer.Scan(source);
+        if (lexical.Diagnostics.FirstOrDefault() is { } problem)
+            throw new RuneSyntaxException(problem.Message, problem.Range.Start.Line);
+        var lines = RuneLexer.MaskComments(source, lexical)
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var index = 0;
+        try
+        {
+            var definition = ParseLines(lines, sourcePath, ref index, read, inheritance);
+            if (definition.IsAbstract || definition.Parent is not null || definition._contracts.Count > 0)
+                definition._authoredSource = text;
+            return definition;
+        }
+        catch (RuneSyntaxException)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException or IOException
+                                          or UnauthorizedAccessException)
+        {
+            throw new RuneSyntaxException(error.Message, Math.Max(0, index - 1), error);
+        }
+        finally
+        {
+            if (path is not null) inheritance.RemoveAt(inheritance.Count - 1);
+        }
+    }
+
+    private static RuneShaderDefinition ParseLines(string[] lines, string? sourcePath, ref int index,
+        Func<string, string> readModule, List<string> inheritance)
+    {
         var header = ReadNextContentLine(lines, ref index);
-        var shaderMatch = ShaderRegex().Match(header);
+        var abstractShader = header.StartsWith("Abstract ", StringComparison.Ordinal);
+        var shaderMatch = ShaderRegex().Match(abstractShader ? header["Abstract ".Length..].TrimStart() : header);
         if (!shaderMatch.Success)
             throw new FormatException("Rune shader definition must start with `Shader \"Name\"`.");
 
-        ExpectLine(ReadNextContentLine(lines, ref index), "{");
+        var opening = ReadNextContentLine(lines, ref index);
+        var parentMatch = ParentRegex().Match(opening);
+        var parentLine = index - 1;
+        if (parentMatch.Success) opening = ReadNextContentLine(lines, ref index);
+        ExpectLine(opening, "{");
+        var contractLines = new List<string>();
+        var operations = new Dictionary<(string Kind, string Name), string>();
         var properties = new List<ShaderPropertyDefinition>();
         var bindings = new List<ShaderBindingDefinition>();
         var passes = new List<ShaderPassDefinition>();
         var targets = new List<ShaderRenderTargetDefinition>();
-        var baseDirectory = sourcePath == null
+        var imports = new List<(string Reference, int Line)>();
+        var diskPath = GetDefinitionPath(sourcePath);
+        var baseDirectory = diskPath == null
             ? Environment.CurrentDirectory
-            : Path.GetDirectoryName(Path.GetFullPath(sourcePath)) ?? Environment.CurrentDirectory;
+            : Path.GetDirectoryName(Path.GetFullPath(diskPath)) ?? Environment.CurrentDirectory;
 
         while (TryReadNextContentLine(lines, ref index, out var line) && line != "}")
         {
@@ -124,18 +214,56 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
                     continue;
             }
 
-            if (line.StartsWith("RenderTarget", StringComparison.Ordinal) && line.Length > "RenderTarget".Length && char.IsWhiteSpace(line["RenderTarget".Length]))
-            { targets.Add(ParseTarget(lines,ref index,line)); continue; }
+            if (TryParseImport(line, out var reference))
+            {
+                imports.Add((reference, index - 1));
+                continue;
+            }
+
+            if (TryParseInheritanceOperation(line, operations)) continue;
+            if (line.StartsWith("Requires ", StringComparison.Ordinal) ||
+                line.StartsWith("Implements ", StringComparison.Ordinal) ||
+                line.StartsWith("Dispatch ", StringComparison.Ordinal))
+            {
+                contractLines.Add(line);
+                continue;
+            }
+
+            if (line.StartsWith("RenderTarget", StringComparison.Ordinal) && line.Length > "RenderTarget".Length &&
+                char.IsWhiteSpace(line["RenderTarget".Length]))
+            {
+                targets.Add(ParseTarget(lines, ref index, line));
+                continue;
+            }
+
             if (!line.StartsWith("Pass", StringComparison.Ordinal))
                 throw new FormatException($"Unexpected Rune shader section `{line}`.");
 
-            passes.Add(ParsePass(lines, ref index, line, baseDirectory));
+            passes.Add(ParsePass(lines, ref index, line, baseDirectory, sourcePath));
         }
 
-        if (passes.Count == 0)
-            throw new FormatException("Rune shader definition must contain at least one pass.");
+        if (TryReadNextContentLine(lines, ref index, out var trailing))
+            throw new FormatException($"Unexpected content after Shader: `{trailing}`.");
 
-        return new RuneShaderDefinition(shaderMatch.Groups["name"].Value, properties, bindings, passes, targets);
+        var definition =
+            new RuneShaderDefinition(shaderMatch.Groups["name"].Value, properties, bindings, passes, targets);
+        definition.IsAbstract = abstractShader;
+        foreach (var declaration in contractLines)
+            if (!definition.TryDeclareContract(declaration))
+                throw new FormatException($"Invalid contract declaration '{declaration}'.");
+        if (parentMatch.Success)
+        {
+            definition.Parent = parentMatch.Groups["path"].Value;
+            definition.LinkParent(baseDirectory, parentLine, readModule, inheritance, operations);
+        }
+        else if (operations.Count > 0) throw new FormatException("Inheritance operations require Extends.");
+
+        definition.LinkModules(imports, sourcePath, baseDirectory, readModule);
+        definition.LinkInstanceSchemas();
+        definition.LinkContracts(sourcePath);
+        if (!definition.IsAbstract && definition.Passes.Count == 0)
+            throw new FormatException("Rune shader definition must contain at least one pass.");
+        return definition;
     }
 
     /// <summary>
@@ -151,16 +279,33 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     /// <returns>The editable Rune source.</returns>
     public string ToEditable(string shaderName)
     {
+        if (_authoredSource is not null)
+        {
+            var header = new Regex("^(?<prefix>[ \\t]*(?:Abstract[ \\t]+)?Shader[ \\t]+)\"[^\"\\r\\n]+\"",
+                RegexOptions.Multiline);
+            return shaderName == Name
+                ? _authoredSource
+                : header.Replace(_authoredSource, match => match.Groups["prefix"].Value + "\"" + shaderName + "\"", 1);
+        }
+
         var builder = new StringBuilder();
         builder.Append("Shader ").Append('"').Append(shaderName).AppendLine("\"");
         builder.AppendLine("{");
 
-        if (_properties.Count > 0)
+        foreach (var import in _imports) builder.Append("    Import \"").Append(import).AppendLine("\"");
+        if (_imports.Count > 0) builder.AppendLine();
+        var importedProperties = _modules.SelectMany(module => module.Properties).Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (_instanceSchemas.Count != 0) importedProperties.Add(Forge.ForgeRuneInstanceLayout.StorageProperty);
+        var localProperties = _properties.Where(property => !importedProperties.Contains(property.Name)).ToArray();
+        if (localProperties.Length > 0)
         {
             builder.AppendLine("    Properties");
             builder.AppendLine("    {");
-            foreach (var property in _properties)
+            foreach (var property in localProperties)
             {
+                foreach (var attribute in property.Attributes)
+                    builder.Append("        ").AppendLine(attribute.ToString());
                 builder.Append("        ").Append(property.Type).Append(' ').Append(property.Name);
                 if (!string.IsNullOrWhiteSpace(property.DisplayName))
                     builder.Append(' ').Append('"').Append(property.DisplayName).Append('"');
@@ -171,11 +316,14 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             builder.AppendLine();
         }
 
-        if (_bindings.Count > 0)
+        var importedBindings = _modules.SelectMany(module => module.Bindings).Select(binding => binding.TargetName)
+            .ToHashSet(StringComparer.Ordinal);
+        var localBindings = _bindings.Where(binding => !importedBindings.Contains(binding.TargetName)).ToArray();
+        if (localBindings.Length > 0)
         {
             builder.AppendLine("    Bindings");
             builder.AppendLine("    {");
-            foreach (var binding in _bindings)
+            foreach (var binding in localBindings)
             {
                 builder.Append("        ")
                     .Append(binding.SourceKind)
@@ -192,7 +340,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             builder.AppendLine();
         }
 
-        foreach (var target in _renderTargets) WriteTarget(builder,target);
+        foreach (var target in _renderTargets) WriteTarget(builder, target);
         foreach (var pass in _passes)
         {
             builder.Append("    Pass");
@@ -201,7 +349,7 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             builder.AppendLine();
             builder.AppendLine("    {");
             if (pass.RenderState is not null) WriteRenderState(builder, pass.RenderState);
-            if (pass.Execution is not null) WriteExecution(builder,pass.Execution);
+            if (pass.Execution is not null) WriteExecution(builder, pass.Execution);
             foreach (var stage in pass.Stages)
             {
                 builder.Append("        ").Append(ToStageName(stage.Type)).Append(" = ");
@@ -212,7 +360,8 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
                 }
 
                 builder.AppendLine("\"\"\"");
-                var stageLines = (stage.Code ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                var stageLines = (stage.Code ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split('\n');
                 foreach (var line in stageLines)
                     builder.Append("        ").AppendLine(line);
                 builder.AppendLine("        \"\"\"");
@@ -237,6 +386,13 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         if (!string.Equals(Name, other.Name, StringComparison.Ordinal))
             return false;
 
+        if (IsAbstract != other.IsAbstract || Parent != other.Parent || !_imports.SequenceEqual(other._imports) ||
+            !_modules.Select(module => (module.Name, module.Code))
+                .SequenceEqual(other._modules.Select(module => (module.Name, module.Code))))
+            return false;
+
+        if (_modules.Where((module, index) =>
+                !module.InstanceProperties.SequenceEqual(other._modules[index].InstanceProperties)).Any()) return false;
         if (!_properties.SequenceEqual(other._properties))
             return false;
 
@@ -267,7 +423,8 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
                     || leftStage.Language != rightStage.Language
                     || !string.Equals(leftStage.EntryPoint, rightStage.EntryPoint, StringComparison.Ordinal)
                     || !string.Equals(leftStage.SourcePath, rightStage.SourcePath, StringComparison.Ordinal)
-                    || !string.Equals(NormalizeCode(leftStage.Code), NormalizeCode(rightStage.Code), StringComparison.Ordinal))
+                    || !string.Equals(NormalizeCode(leftStage.Code), NormalizeCode(rightStage.Code),
+                        StringComparison.Ordinal))
                 {
                     return false;
                 }
@@ -285,6 +442,15 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     {
         var hash = new HashCode();
         hash.Add(Name);
+        foreach (var reference in _imports) hash.Add(reference);
+        hash.Add(IsAbstract);
+        hash.Add(Parent);
+        foreach (var module in _modules)
+        {
+            hash.Add(module.Name);
+            hash.Add(module.Code);
+        }
+
         foreach (var property in _properties) hash.Add(property);
         foreach (var binding in _bindings) hash.Add(binding);
         foreach (var target in _renderTargets) hash.Add(target);
@@ -309,18 +475,41 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
     private static void ParseProperties(string[] lines, ref int index, ICollection<ShaderPropertyDefinition> properties)
     {
         ExpectLine(ReadNextContentLine(lines, ref index), "{");
+        var attributes = new List<ShaderPropertyAttribute>();
         while (TryReadNextContentLine(lines, ref index, out var line) && line != "}")
         {
+            var raw = lines[index - 1];
+            var column = raw.IndexOf(line, StringComparison.Ordinal);
+            line = ParsePropertyAttributes(line, index - 1, column, attributes);
+            if (line.Length == 0) continue;
             var match = ShaderPropertyRegex().Match(line);
             if (!match.Success)
                 throw new FormatException($"Invalid Rune property declaration `{line}`.");
 
-            properties.Add(new ShaderPropertyDefinition(
+            var property = new ShaderPropertyDefinition(
                 ShaderPropertyDefinition.ParseType(match.Groups["type"].Value),
                 match.Groups["name"].Value,
                 match.Groups["value"].Value.Trim(),
-                match.Groups["display"].Success ? match.Groups["display"].Value : null));
+                match.Groups["display"].Success ? match.Groups["display"].Value : null, attributes);
+            try
+            {
+                if (attributes.Count > 0) _ = property.CreateDefaultValue();
+            }
+            catch (ShaderPropertyValidationException error) when (error.Attribute is { Line: >= 0 })
+            {
+                var attribute = error.Attribute!;
+                var argument = error.Argument >= 0 ? attribute.Arguments[error.Argument] : null;
+                throw new RuneSyntaxException(error.Message, argument?.Line ?? attribute.Line, error,
+                    argument?.Column ?? attribute.Column, argument?.Length ?? attribute.Length);
+            }
+
+            properties.Add(property);
+            attributes.Clear();
         }
+
+        if (attributes.Count > 0)
+            throw new RuneSyntaxException("Property attributes must precede a property declaration.",
+                attributes[0].Line);
     }
 
     private static void ParseBindings(string[] lines, ref int index, ICollection<ShaderBindingDefinition> bindings)
@@ -336,11 +525,13 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
                 Enum.Parse<ShaderBindingSourceKind>(match.Groups["kind"].Value, true),
                 match.Groups["source"].Value,
                 match.Groups["target"].Value,
-                match.Groups["flags"].Success && match.Groups["flags"].Value.Contains("transpose", StringComparison.OrdinalIgnoreCase)));
+                match.Groups["flags"].Success && match.Groups["flags"].Value
+                    .Contains("transpose", StringComparison.OrdinalIgnoreCase)));
         }
     }
 
-    private static ShaderPassDefinition ParsePass(string[] lines, ref int index, string header, string baseDirectory)
+    private static ShaderPassDefinition ParsePass(string[] lines, ref int index, string header, string baseDirectory,
+        string? document)
     {
         var passMatch = PassRegex().Match(header);
         if (!passMatch.Success)
@@ -353,8 +544,13 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         var drawDeclared = false;
         while (TryReadNextContentLine(lines, ref index, out var line) && line != "}")
         {
-            if (TryParseExecution(line,execution ?? new ShaderPassExecution(),out var parsedExecution))
-            { execution = parsedExecution; drawDeclared |= StateTokens(line)[0] == "Draw"; continue; }
+            if (TryParseExecution(line, execution ?? new ShaderPassExecution(), out var parsedExecution))
+            {
+                execution = parsedExecution;
+                drawDeclared |= StateTokens(line)[0] == "Draw";
+                continue;
+            }
+
             var stageMatch = StageRegex().Match(line);
             if (!stageMatch.Success)
             {
@@ -366,12 +562,19 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
             var value = stageMatch.Groups["value"].Value.Trim();
             if (value == "\"\"\"")
             {
+                var firstLine = index;
+                var removed = new List<int>();
+                for (var bodyLine = index; bodyLine < lines.Length && lines[bodyLine].Trim() != "\"\"\""; bodyLine++)
+                    removed.Add(lines[bodyLine].StartsWith("        ", StringComparison.Ordinal)
+                        ? 8
+                        : lines[bodyLine].Length - lines[bodyLine].TrimStart().Length);
                 stages.Add(new ShaderStageDefinition(
-                    stageType,
-                    ShaderSourceLanguage.Rune,
-                    "main",
-                    null,
-                    ReadMultilineStage(lines, ref index)));
+                        stageType,
+                        ShaderSourceLanguage.Rune,
+                        "main",
+                        null,
+                        ReadMultilineStage(lines, ref index))
+                    { SourceMap = new(document ?? "untitled:rune", firstLine, removed.AsReadOnly()) });
                 continue;
             }
 
@@ -383,9 +586,12 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
 
         if (!drawDeclared && stages.Count == 1 && stages[0].Type == ShaderType.ComputeShader && execution is not null)
             execution = execution with { Draw = ShaderPassDrawMode.Compute };
-        if (execution?.Draw == ShaderPassDrawMode.Fullscreen && stages.All(stage => stage.Type != ShaderType.VertexShader))
-            stages.Insert(0,new ShaderStageDefinition(ShaderType.VertexShader,null,FullscreenVertex));
-        return new ShaderPassDefinition(passMatch.Groups["name"].Success ? passMatch.Groups["name"].Value : null, stages, renderState,execution);
+        if (execution?.Draw == ShaderPassDrawMode.Fullscreen &&
+            stages.All(stage => stage.Type != ShaderType.VertexShader))
+            stages.Insert(0,
+                new ShaderStageDefinition(ShaderType.VertexShader, null, FullscreenVertex) { IsGenerated = true });
+        return new ShaderPassDefinition(passMatch.Groups["name"].Success ? passMatch.Groups["name"].Value : null,
+            stages, renderState, execution);
     }
 
     private static string ReadMultilineStage(string[] lines, ref int index)
@@ -440,10 +646,6 @@ public partial class RuneShaderDefinition : IEquatable<RuneShaderDefinition>, IS
         while (index < lines.Length)
         {
             var raw = lines[index++];
-            var commentIndex = raw.IndexOf("//", StringComparison.Ordinal);
-            if (commentIndex >= 0)
-                raw = raw[..commentIndex];
-
             raw = raw.Trim();
             if (string.IsNullOrWhiteSpace(raw))
                 continue;

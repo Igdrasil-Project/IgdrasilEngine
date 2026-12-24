@@ -8,6 +8,9 @@ namespace bifrost::forge::detail
     struct TextureState
     {
         std::shared_ptr<DeviceState> owner;
+        std::shared_ptr<TextureState> samplingSource;
+        static std::shared_ptr<TextureState> Source(const std::shared_ptr<TextureState>& texture)
+        { return texture && texture->samplingSource ? texture->samplingSource : texture; }
         uint32_t width = 0, height = 0;
         bool srgb = true;
         Image* image = nullptr;

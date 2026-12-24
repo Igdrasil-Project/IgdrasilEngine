@@ -602,6 +602,16 @@
     <ClCompile Include="Bifrost\Vulkan\Forge\**\*.cpp" />
     <ClInclude Include="Bifrost\Vulkan\Forge\**\*.h" />
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Bifrost\Core\LogicalDevices\LogicalDeviceTimestamps.cpp" />
+    <ClCompile Include="Bifrost\Core\Commands\TimestampCommands.cpp" />
+    <ClCompile Include="Bifrost\Vulkan\LogicalDevices\VulkanLogicalDeviceTimestamps.cpp" />
+    <ClCompile Include="Bifrost\Vulkan\Commands\VulkanTimestampCommands.cpp" />
+    <ClCompile Include="Bifrost\Vulkan\Queries\VulkanTimestampQueryPool.cpp" />
+    <ClInclude Include="Bifrost\Core\Queries\TimestampQueryPool.h" />
+    <ClInclude Include="Bifrost\Core\Queries\TimestampSupport.h" />
+    <ClInclude Include="Bifrost\Vulkan\Queries\VulkanTimestampQueryPool.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

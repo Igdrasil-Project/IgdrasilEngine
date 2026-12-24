@@ -25,7 +25,13 @@ internal sealed class ForgeGameLoopHost(Func<ForgeContext> factory, ForgeWindowO
         catch { context.Dispose(); throw; }
     }
 
-    public bool PumpEvents() => _window?.Update() ?? false;
+    public bool PumpEvents()
+    {
+        if (_window is null || !_window.Update()) return false;
+        var (width, height) = _window.ClientSize;
+        if (width > 0 && height > 0) InputSystem.SetClientSize(width, height);
+        return true;
+    }
 
     public bool Render(Scene? scene, float delta, Action<ForgeFrame, float>? rendering)
     {
@@ -44,21 +50,31 @@ internal sealed class ForgeGameLoopHost(Func<ForgeContext> factory, ForgeWindowO
         if (width <= 0 || height <= 0) return;
         var collections = new HashSet<Collection>(ReferenceEqualityComparer.Instance);
         var drawn = new HashSet<IForgeOverlaySystem>(ReferenceEqualityComparer.Instance);
+        var passStarted = false;
         Visit(scene);
+        if (passStarted) frame.EndPass();
 
         void Visit(Collection collection)
         {
             if (!collections.Add(collection)) return;
             foreach (var system in collection.Systems)
                 if (system.IsActive && system is IForgeOverlaySystem overlay && drawn.Add(overlay))
+                {
+                    if (!passStarted)
+                    {
+                        frame.BeginWindowOverlayPass();
+                        frame.LabelGpuPass("Scene/UI");
+                        passStarted = true;
+                    }
                     overlay.RenderOverlay(frame, width, height);
+                }
             foreach (var child in collection.Collections.Values) Visit(child);
         }
     }
 
     public void Dispose()
     {
-        try { _window?.Dispose(); }
+        try { _renderer.Dispose(); _window?.Dispose(); }
         finally { _input = null; _window = null; _context?.Dispose(); _context = null; }
     }
 }

@@ -7,6 +7,13 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge.Interop;
 internal static unsafe class ForgeNative
 {
     private const string Library = "Bifrost";
+    [DllImport(Library, EntryPoint = "bfForgeCreateComputeBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateComputeBuffer(ForgeSafeHandle context, uint words, out ulong handle);
+    [DllImport(Library, EntryPoint = "bfForgeDispatchBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int DispatchBuffer(ForgeSafeHandle frame, ForgeSafeHandle program, ForgeSafeHandle target,
+        uint x, uint y, uint z, uint index, ulong color, ulong depth, ulong ids, ForgeSafeHandle work, ulong offset);
+    [DllImport(Library, EntryPoint = "bfForgeTextureWithSampler", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int TextureWithSampler(ForgeSafeHandle texture, uint filter, uint u, uint v, out ulong handle);
     private const CallingConvention Convention = CallingConvention.Cdecl;
     [DllImport(Library, EntryPoint = "bfForgeCreateInstanceBufferWithIds", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateInstanceBufferWithIds(ForgeSafeHandle context, ForgeNativeInstance* instances, uint* ids, ulong count, out ulong result);
@@ -43,6 +50,8 @@ internal static unsafe class ForgeNative
     internal static extern int RenderTargetTexture(ForgeSafeHandle target, uint depth, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeReadRenderTargetRgba8", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int ReadRenderTargetRgba8(ForgeSafeHandle target, byte* destination, ulong length);
+    [DllImport(Library, EntryPoint = "bfForgeBeginPassAttachments", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern unsafe int BeginPassAttachments(ForgeSafeHandle frame, ulong target, in ForgeNativePassOptions options, ForgeNativeColorAttachment* colors, uint count);
     [DllImport(Library, EntryPoint = "bfForgeBeginPass", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int BeginPass(ForgeSafeHandle frame, ulong target, in ForgeNativePassOptions options);
     [DllImport(Library, EntryPoint = "bfForgeEndPass", CallingConvention = Convention, ExactSpelling = true)]
@@ -89,6 +98,8 @@ internal static unsafe class ForgeNative
     internal static extern int GetCursorCaptured(ForgeSafeHandle window, out int captured);
     [DllImport(Library, EntryPoint = "bfForgeCloseWindow", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CloseWindow(ForgeSafeHandle window);
+    [DllImport(Library, EntryPoint = "bfForgeGetWindowClientSize", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int GetWindowClientSize(ForgeSafeHandle window, out int width, out int height);
     [DllImport(Library, EntryPoint = "bfForgeResizeWindow", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int ResizeWindow(ForgeSafeHandle window, uint width, uint height);
     [DllImport(Library, EntryPoint = "bfForgeMinimizeWindow", CallingConvention = Convention, ExactSpelling = true)]
@@ -97,10 +108,38 @@ internal static unsafe class ForgeNative
     internal static extern int DrainWindowInput(ForgeSafeHandle window, ForgeNativeInputEvent* events, uint capacity, out uint count);
     [DllImport(Library, EntryPoint = "bfForgeBeginFrame", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int BeginFrame(ForgeSafeHandle window, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeFrameSize", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int FrameSize(ForgeSafeHandle frame, out uint width, out uint height);
+    [DllImport(Library, EntryPoint = "bfForgeGpuProfilingSupport", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int GpuProfilingSupport(ForgeSafeHandle window, out double periodNanoseconds, out uint validBits);
+    [DllImport(Library, EntryPoint = "bfForgeSetGpuProfiling", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetGpuProfiling(ForgeSafeHandle window, int enabled);
+    [DllImport(Library, EntryPoint = "bfForgeSetSceneLighting", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetSceneLighting(ForgeSafeHandle frame, ForgeLightData* lights, uint count, in IgdrasilEngine.Engine.Mathematics.Vectors.FVector4 ambient);
+    [DllImport(Library, EntryPoint = "bfForgePeekGpuProfile", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int PeekGpuProfile(ForgeSafeHandle window, out ForgeNativeGpuProfile header, out int ready);
+    [DllImport(Library, EntryPoint = "bfForgeReadGpuProfile", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int ReadGpuProfile(ForgeSafeHandle window, ulong serial, ForgeNativeGpuPass* passes, uint capacity, byte* labels, uint labelCapacity);
+    [DllImport(Library, EntryPoint = "bfForgeBeginGpuSection", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int BeginGpuSection(ForgeSafeHandle frame, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
+    [DllImport(Library, EntryPoint = "bfForgeEndGpuSection", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int EndGpuSection(ForgeSafeHandle frame);
+    [DllImport(Library, EntryPoint = "bfForgeLabelGpuPass", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int LabelGpuPass(ForgeSafeHandle frame, [MarshalAs(UnmanagedType.LPUTF8Str)] string label);
     [DllImport(Library, EntryPoint = "bfForgeCreateMesh", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateMesh(ForgeSafeHandle context, ForgeVertex* vertices, ulong vertexCount, uint* indices, ulong indexCount, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateTexture", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateTexture(ForgeSafeHandle context, uint width, uint height, int srgb, byte* pixels, ulong length, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeCreateStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateStorageBuffer(ForgeSafeHandle context, uint* words, ulong count, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeRetainStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int RetainStorageBuffer(ForgeSafeHandle storage, out ulong result);
+    [DllImport(Library, EntryPoint = "bfForgeSetMaterialStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetMaterialStorageBuffer(ForgeSafeHandle material, ForgeSafeHandle buffer);
+    [DllImport(Library, EntryPoint = "bfForgeSetComputeStorageBuffer", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetComputeStorageBuffer(ForgeSafeHandle program, ForgeSafeHandle buffer);
+    [DllImport(Library, EntryPoint = "bfForgeCreateLayeredTexture", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateLayeredTexture(ForgeSafeHandle context, uint width, uint height, uint depth, uint kind, int srgb, byte* pixels, ulong length, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeUpdateTexture", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int UpdateTexture(ForgeSafeHandle texture, uint width, uint height, int srgb, byte* pixels, ulong length);
     [DllImport(Library, EntryPoint = "bfForgeCreateExternalTexture", CallingConvention = Convention, ExactSpelling = true)]
@@ -135,6 +174,8 @@ internal static unsafe class ForgeNative
     internal static extern int SetBaseColor(ForgeSafeHandle material, in FVector4 color);
     [DllImport(Library, EntryPoint = "bfForgeSetView", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int SetView(ForgeSafeHandle frame, in FMatrix4x4 view, float fov, float nearPlane, float farPlane, in FVector4 clear);
+    [DllImport(Library, EntryPoint = "bfForgeSetShaderTime", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int SetShaderTime(ForgeSafeHandle frame, float seconds);
     [DllImport(Library, EntryPoint = "bfForgeDraw", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int Draw(ForgeSafeHandle frame, ForgeSafeHandle mesh, ForgeSafeHandle material, in FMatrix4x4 model);
     [DllImport(Library, EntryPoint = "bfForgeDrawWithUv", CallingConvention = Convention, ExactSpelling = true)]

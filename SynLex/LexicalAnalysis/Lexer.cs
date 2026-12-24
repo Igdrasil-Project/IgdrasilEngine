@@ -1,88 +1,93 @@
-﻿namespace SynLex.LexicalAnalysis;
+namespace SynLex.LexicalAnalysis;
 
-/// <summary>
-/// Лексер - преобразует исходный текст в последовательность токенов.
-/// Применяет правила лексического анализа в порядке добавления.
-/// </summary>
+/// <summary>Applies lexical rules in registration order.</summary>
 public class Lexer
 {
     private readonly List<ILexerRule> _rules = [];
-    
+
     public Lexer AddRule(ILexerRule rule)
     {
+        ArgumentNullException.ThrowIfNull(rule);
         _rules.Add(rule);
         return this;
     }
 
-    /// <summary>
-    /// Анализирует текст и преобразует его в последовательность токенов
-    /// </summary>
-    public LexerResult Analyze(string content)
+    // Preserve the original fail-fast API.
+    public LexerResult Analyze(string content) => Analyze(content, recover: false);
+
+    /// <summary>In recovery mode, retains tokens and skips unmatched UTF-16 code units.</summary>
+    public LexerResult Analyze(string content, bool recover)
     {
-        List<Token> tokens = [];
+        ArgumentNullException.ThrowIfNull(content);
+        var tokens = new List<Token>();
+        var errors = new List<string>();
+        var diagnostics = new List<LexerDiagnostic>();
         var context = new Dictionary<string, object>();
         var position = 0;
         var line = 1;
         var column = 1;
-        var errors = new List<string>();
 
         while (position < content.Length)
         {
-            var matched = false;
-
+            var consumed = 0;
             foreach (var rule in _rules)
             {
                 var (shift, token) = rule.Apply(content, position, context);
-                
-                // Если правило не совпало, пробуем следующее
-                if (shift <= 0 || !token.HasValue) continue;
+                if (shift < 0 || shift > content.Length - position || (shift == 0 && token.HasValue))
+                    throw new InvalidOperationException($"Invalid shift {shift} from {rule.GetType().Name} at {position}.");
+                if (shift == 0)
+                    continue;
 
-                // Правило совпало
-                var tokenWithPosition = new Token(
-                    token.Value.Content,
-                    token.Value.Type,
-                    new TextPosition(line, column)
-                );
-                tokens.Add(tokenWithPosition);
-
-                // Обновляем позицию
-                var matched_text = content[position..(position + shift)];
-                position += shift;
-                
-                // Обновляем координаты строки/столбца
-                foreach (var ch in matched_text)
+                if (token is { } value)
                 {
-                    if (ch == '\n')
+                    tokens.Add(new Token(value.Content, value.Type, new TextPosition(line, column))
                     {
-                        line++;
-                        column = 1;
-                    }
-                    else
-                    {
-                        column++;
-                    }
+                        Offset = position,
+                        Length = shift
+                    });
                 }
-
-                matched = true;
+                consumed = shift;
                 break;
             }
 
-            if (!matched)
+            if (consumed == 0)
             {
-                var context_text = content.Substring(position, Math.Min(20, content.Length - position));
-                errors.Add($"No rule matched at position {position} ({line}:{column}): '{context_text}...'");
-                return new LexerResult(null, errors);
+                var message = $"No rule matched at position {position} ({line}:{column}).";
+                errors.Add(message);
+                diagnostics.Add(new LexerDiagnostic("LEX001", message, position, 1, new TextPosition(line, column)));
+                if (!recover)
+                    return new LexerResult(null, errors) { Diagnostics = diagnostics.AsReadOnly() };
+                consumed = 1;
             }
+
+            Advance(content.AsSpan(position, consumed), ref line, ref column);
+            position += consumed;
         }
 
-        return new LexerResult(tokens, errors);
+        return new LexerResult(tokens, errors) { Diagnostics = diagnostics.AsReadOnly() };
+    }
+
+    private static void Advance(ReadOnlySpan<char> text, ref int line, ref int column)
+    {
+        foreach (var character in text)
+        {
+            if (character == '\n')
+            {
+                line++;
+                column = 1;
+            }
+            else
+            {
+                column++;
+            }
+        }
     }
 }
 
-/// <summary>
-/// Результат лексического анализа
-/// </summary>
+public sealed record LexerDiagnostic(string Code, string Message, int Offset, int Length, TextPosition Position);
+
 public record LexerResult(List<Token>? Tokens, List<string> Errors)
 {
+    public IReadOnlyList<LexerDiagnostic> Diagnostics { get; init; } = [];
     public bool IsSuccess => Tokens != null && Errors.Count == 0;
 }

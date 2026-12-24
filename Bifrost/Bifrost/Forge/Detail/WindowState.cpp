@@ -10,6 +10,7 @@
 #include "../../Core/Descriptors/DescriptorPool.h"
 #include "../../Core/Commands/CommandBuffer.h"
 #include "../../Core/Pipelines/GraphicsPipeline.h"
+#include "../../Core/Queries/TimestampQueryPool.h"
 #include "../../Utils/BifrostLogging.h"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,12 @@ namespace bifrost::forge::detail
         WindowState* InputState(GLFWwindow* handle) { auto found = inputWindows.find(handle); return found == inputWindows.end() ? nullptr : found->second; }
         void Push(GLFWwindow* handle, InputEvent event) { if (auto* state = InputState(handle)) { if (state->input.size() == 4096) state->input.pop_front(); state->input.push_back(event); } }
         void Key(GLFWwindow* h, int key, int, int action, int) { Push(h, {1,key,action}); }
-        void MouseButton(GLFWwindow* h, int button, int action, int) { Push(h, {2,button,action}); }
+        void MouseButton(GLFWwindow* h, int button, int action, int)
+        {
+            double x, y;
+            glfwGetCursorPos(h, &x, &y);
+            Push(h, {2,button,action,x,y});
+        }
         void Cursor(GLFWwindow* h, double x, double y) { Push(h, {3,0,0,x,y}); }
         void Scroll(GLFWwindow* h, double x, double y) { Push(h, {4,0,0,x,y}); }
         void Character(GLFWwindow* h, unsigned int codepoint) { Push(h, {5,int32_t(codepoint)}); }
@@ -37,6 +43,7 @@ namespace bifrost::forge::detail
     void WindowState::Cancel(uint64_t serial) noexcept
     {
         if (!active || closed || current.serial != serial) return;
+        slots.at(current.slot).gpu.recorded = false;
         try { if (loop && loop->getHasActiveFrame()) loop->CancelFrame(current); }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
         active = false;
@@ -66,6 +73,20 @@ namespace bifrost::forge::detail
                 if (window && !window->getIsClosed() && loop) loop->WaitIdle();
                 for (auto& slot : slots)
                 {
+                    for (auto& scene : slot.scenePasses)
+                    {
+                        if (scene.pool) owner->device->DestroyResource(*scene.pool);
+                        if (scene.uniform) owner->device->DestroyResource(*scene.uniform);
+                    }
+                    slot.scenePasses.clear();
+                    for (auto& lights : slot.sceneLights)
+                    {
+                        if (lights.buffer) owner->device->DestroyResource(*lights.buffer);
+                        for (auto* buffer : lights.retired) owner->device->DestroyResource(*buffer);
+                    }
+                    slot.sceneLights.clear();
+                    if (slot.gpu.pool) owner->device->DestroyResource(*slot.gpu.pool);
+                    slot.gpu.pool = nullptr; slot.gpu.pending = slot.gpu.recorded = false;
                     if (slot.pool) owner->device->DestroyResource(*slot.pool);
                     slot.pool = nullptr;
                     if (slot.computePool) owner->device->DestroyResource(*slot.computePool);
@@ -84,6 +105,7 @@ namespace bifrost::forge::detail
                     slot.computeCameras.clear(); slot.parameters.clear(); slot.computeParameters.clear();
                 }
                 ClearDepth();
+                completedGpuProfile.reset();
             }
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }

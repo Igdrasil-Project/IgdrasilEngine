@@ -19,6 +19,7 @@ public sealed class AssetBuildPipeline
     private readonly AssetBuildPipelineOptions _options;
     private readonly List<IAssetImporter> _importers;
     private readonly List<IPackingRule> _packingRules;
+    private readonly Dictionary<string, AssetImportResult> _validatedImports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AssetBundle> _bundleBuffer = new(StringComparer.OrdinalIgnoreCase);
     private GL? _graphicsApi;
 
@@ -42,6 +43,9 @@ public sealed class AssetBuildPipeline
             return false;
 
         _bundleBuffer.Clear();
+        _validatedImports.Clear();
+
+        ValidateScrollAssets();
 
         IWindow? window = null;
         if (_options.CompileShaders)
@@ -82,9 +86,10 @@ public sealed class AssetBuildPipeline
                 var bundleName = PackIntoBundle(packingContext, rootBundleName);
                 registry.AddItem(new AssetRegistry.Item(
                     guid,
-                    GetRegistryPath(relativePath),
+                    GetRegistryPath(relativePath, import),
                     import.Name,
-                    $"{bundleName}.bin"));
+                    import.Type,
+                    $"{bundleName}.bin") { ShaderCompilation = import.ShaderCompilation });
             }
 
             PackIntoBundle(
@@ -125,6 +130,7 @@ public sealed class AssetBuildPipeline
 
     public object? GetAsset(string assetPath, out string name)
     {
+        _validatedImports.Clear();
         var fullPath = _assetIndex.FromAssetPath(assetPath);
         name = Path.GetFileNameWithoutExtension(fullPath);
         var properties = _assetIndex.GetProperties(assetPath)
@@ -134,6 +140,8 @@ public sealed class AssetBuildPipeline
 
     public void LoadAssetsIntoStaticLoader()
     {
+        _validatedImports.Clear();
+        ValidateScrollAssets();
         var bundleField = typeof(IgdrasilStaticLoader)
             .GetField("Bundle", BindingFlags.NonPublic | BindingFlags.Static);
         var bundle = bundleField?.GetValue(null) as AssetBundle
@@ -162,24 +170,27 @@ public sealed class AssetBuildPipeline
 
             registry.AddItem(new AssetRegistry.Item(
                 guid,
-                GetRegistryPath(relativePath),
-                import.Name));
+                GetRegistryPath(relativePath, import),
+                import.Name,
+                import.Type,
+                bundle: null) { ShaderCompilation = import.ShaderCompilation });
         }
 
         bundle.Serialize(Guid.Empty, registry);
     }
 
-    private static string GetRegistryPath(string path)
+    private static string GetRegistryPath(string path, AssetImportResult result)
     {
-        var extension = Path.GetExtension(path).ToLowerInvariant();
+        path = path.Replace('\\', '/');
         // Keep markup and styles distinct even when their file stems match.
-        return extension is ".itml" or ".html" or ".css"
-            ? path.Replace('\\', '/')
+        return result.Type == "text"
+            ? path
             : Path.ChangeExtension(path, null);
     }
 
     private AssetImportResult ImportAsset(string sourcePath, YamlMappingNode properties, string currentName)
     {
+        if (_validatedImports.TryGetValue(sourcePath, out var validated)) return validated;
         var assetType = (properties["Type"] as YamlScalarNode)?.Value
                         ?? throw new NotSupportedException($"Asset type is not defined for '{sourcePath}'.");
         var context = new AssetImportContext
@@ -196,7 +207,9 @@ public sealed class AssetBuildPipeline
 
         var importer = _importers.FirstOrDefault(candidate => candidate.CanImport(context))
                        ?? throw new NotSupportedException($"Unknown asset type: {assetType}");
-        return importer.Import(context);
+        var result = importer.Import(context);
+        _validatedImports[sourcePath] = result;
+        return result;
     }
 
     private string PackIntoBundle(AssetPackingContext context, string defaultBundleName)
@@ -226,11 +239,45 @@ public sealed class AssetBuildPipeline
         return selectedName;
     }
 
+    private void ValidateScrollAssets()
+    {
+        if (!_assetIndex.Assets.Keys.Any(path => Path.GetExtension(path).Equals(".scroll", StringComparison.OrdinalIgnoreCase))) return;
+        // Use the same importers, canonical keys and packaging policy as the actual build.
+        var assets = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var (relativePath, (_, _, properties)) in _assetIndex.Assets)
+        {
+            var source = _assetIndex.FromAssetPath(relativePath);
+            var result = ImportAsset(source, properties, Path.GetFileNameWithoutExtension(source));
+            if (result.Asset is null) continue;
+            var key = GetRegistryPath(relativePath, result);
+            if (!assets.TryAdd(key, result.Asset)) throw new IgdrasilEngine.Engine.Bifrost.Scroll.ScrollException([new("SCROLL2010", $"Ambiguous asset identity '{key}' at '{source}'.", new(source))]);
+        }
+        object? Lookup(string key) => assets.GetValueOrDefault(key);
+        var resolver = new IgdrasilEngine.Engine.Bifrost.Scroll.ScrollResolver(Lookup,
+            (key, property) => IgdrasilEngine.Engine.Rendering.ScrollAssets.ValidateTexture(key, property, Lookup(key)));
+        foreach (var (key, asset) in assets)
+            if (asset is IgdrasilEngine.Engine.Bifrost.Scroll.ScrollAsset scroll)
+            {
+                var resolved = resolver.Resolve(key);
+                try
+                {
+                    _ = new IgdrasilEngine.Engine.Bifrost.Forge.ForgeParameterLayout(resolved.ShaderDefinition.Properties);
+                    _ = new IgdrasilEngine.Engine.Bifrost.Forge.ForgeRenderPipelinePlan(resolved.ShaderDefinition);
+                }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException)
+                {
+                    throw new IgdrasilEngine.Engine.Bifrost.Scroll.ScrollException([new("SCROLL2011", $"Scroll '{key}' requires an unsupported/invalid Forge pipeline: {error.Message}",
+                        resolved.Document.SourceLocations.GetValueOrDefault("shader") ?? new(scroll.SourcePath))]);
+                }
+            }
+    }
+
     private static List<IAssetImporter> CreateDefaultImporters() =>
     [
+        new ScrollAssetImporter(),
         new ContainerAssetImporter(),
         new AudioAssetImporter(),
-        new ShaderAssetImporter(),
+        new RuneShaderAssetImporter(),
         new CompiledShaderAssetImporter(),
         new ImageAssetImporter(),
         new TextAssetImporter(),
@@ -239,3 +286,4 @@ public sealed class AssetBuildPipeline
         new BinaryAssetImporter()
     ];
 }
+

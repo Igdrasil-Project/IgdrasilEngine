@@ -4,6 +4,12 @@ description: Подключение ECS-сцен к Bifrost Forge без legacy 
 order: 0
 ---
 
+[Расписание geometry, camera effects и владение targets](./render-execution/)
+описывает независимый post-processing через SceneCamera.PostProcessing.
+
+[Первый кадр и экран загрузки](./startup/) описывает LoadingRendering,
+обработку окна во время Slang-компиляции и постоянный кеш SPIR-V.
+
 `GameApplication` — новая точка входа игры. Она владеет окном Forge, Vulkan-контекстом, очередью задач и сценами. Во время `Loaded` создаются GPU-ресурсы и загружается первая сцена; затем цикл выполняет ECS, ждёт задачи, записывает кадр Forge и показывает его.
 
 ```csharp

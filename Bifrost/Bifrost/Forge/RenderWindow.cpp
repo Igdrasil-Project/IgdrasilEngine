@@ -33,12 +33,14 @@ namespace bifrost::forge
         Frame result;
         if (!_state || _state->closed) return result;
         if (_state->active) throw std::logic_error("Forge window already has an active frame.");
+        _state->CollectGpuProfiles();
         const auto next = _state->loop->BeginFrame();
         if (next.status == FrameStatus::SurfaceLost) throw std::runtime_error("Forge window surface was lost.");
         if (next.status != FrameStatus::Ready) return result;
         _state->current = next.frame; _state->active = true;
         try
         {
+            _state->CollectGpuProfiles();
             auto& slot = _state->slots.at(next.frame.slot);
             // The slot fence has completed. Reuse descriptor sets instead of freeing
             // them: Vulkan descriptor destruction conservatively waits the whole device.
@@ -46,7 +48,21 @@ namespace bifrost::forge
             slot.retainedPasses.clear();
         }
         catch (...) { _state->Cancel(next.frame.serial); throw; }
+        const auto now = std::chrono::steady_clock::now();
+        if (_state->firstFrameTime)
+        {
+            _state->frameTime = std::chrono::duration<float>(now - *_state->firstFrameTime).count();
+            _state->frameDeltaTime = std::chrono::duration<float>(now - _state->previousFrameTime).count();
+            ++_state->shaderFrameIndex;
+        }
+        else _state->firstFrameTime = now;
+        _state->previousFrameTime = now;
         result._window = _state; result._serial = next.frame.serial; return result;
+    }
+    void RenderWindow::GetClientSize(int& width, int& height) const
+    {
+        if (!_state || _state->closed) throw std::logic_error("Forge window is closed.");
+        glfwGetWindowSize(_state->window->getHandle(), &width, &height);
     }
     void RenderWindow::SetSize(uint32_t width, uint32_t height)
     {

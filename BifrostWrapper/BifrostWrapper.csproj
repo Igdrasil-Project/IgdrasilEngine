@@ -9,11 +9,16 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <EmbeddedResource Include="Forge/Volumes/Shaders/*.rune" LogicalName="Igdrasil.Forge.Volumes.%(Filename).rune" />
+    </ItemGroup>
+
+    <ItemGroup>
       <InternalsVisibleTo Include="IgdrasilProjectTests" />
       <InternalsVisibleTo Include="IgdrasilCompute.Forge" />
     </ItemGroup>
 
     <ItemGroup>
+      <PackageReference Include="YamlDotNet" Version="17.1.0" />
       <PackageReference Include="SpaceWizards.SharpFont" Version="1.0.2" />
       <PackageReference Include="FreeTypeSharp" Version="3.1.0" ExcludeAssets="compile" />
       <PackageReference Include="StbImageSharp" Version="2.30.15" />
@@ -23,6 +28,8 @@
     <ItemGroup>
       <ProjectReference Include="..\IgdrasilLogging\IgdrasilLogging.csproj" />
       <ProjectReference Include="..\IgdrasilMath\IgdrasilMath.csproj" />
+      <ProjectReference Include="..\Rune\Rune.Core\Rune.Core.csproj" />
+      <ProjectReference Include="..\SynLex\SynLex.csproj" />
     </ItemGroup>
 
 </Project>

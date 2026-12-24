@@ -42,7 +42,9 @@ public class ForgeAutomaticPassTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory,"pipeline.rune"); File.WriteAllText(path,ForgeAutomaticPassScenario.Source);
+            var path = Path.Combine(directory,"pipeline.rune");
+            var source = ForgeAutomaticPassScenario.Source.Replace("Scale 0.5", "Scale 0.5 0.25\n        RelativeTo \"Output\"");
+            File.WriteAllText(path, source);
             var shader = VulkanShaderAssetPrecompiler.Compile(path,new ShaderCompilerLibrary([new RecordingSpirVCompiler()]));
             var bundle = new AssetBundle(); var id = Guid.NewGuid(); bundle.Serialize(id,shader);
             var serializer = new AssetBundleBinarySerializer();
@@ -64,6 +66,23 @@ public class ForgeAutomaticPassTests
     {
         var source = ForgeAutomaticPassScenario.Source.Replace(before,after,StringComparison.Ordinal);
         Assert.Throws<ArgumentException>((Action)(() => new ForgeRenderPipelinePlan(RuneShaderDefinition.Parse(source))));
+    }
+
+    [Test]
+    public void RelativeTargetsRoundUpAndFollowReferencedDimensions()
+    {
+        var source = ForgeAutomaticPassScenario.Source.Replace("Scale 0.5", "Scale 0.5 0.25")
+            .Replace("RenderTarget \"Output\"\n    {", "RenderTarget \"Output\"\n    {\n        Scale 0.25 0.5\n        RelativeTo \"Scene\"");
+        var shader = RuneShaderDefinition.Parse(source);
+        var plan = new ForgeRenderPipelinePlan(shader);
+        var sizes = plan.ResolveTargetOptions(101, 51, null);
+        Assert.That((sizes["Scene"].Width, sizes["Scene"].Height), Is.EqualTo((51u, 13u)));
+        Assert.That((sizes["Output"].Width, sizes["Output"].Height), Is.EqualTo((13u, 7u)));
+        var resized = plan.ResolveTargetOptions(151, 81, new Dictionary<string, (float X, float Y)> { ["Scene"] = (.25f, .5f) });
+        Assert.That((resized["Output"].Width, resized["Output"].Height), Is.EqualTo((10u, 21u)));
+        Assert.That(RuneShaderDefinition.Parse(shader.ToEditable(shader.Name!)).RenderTargets, Is.EqualTo(shader.RenderTargets));
+        Assert.Throws<ArgumentException>((Action)(() => new ForgeRenderPipelinePlan(
+            RuneShaderDefinition.Parse(source.Replace("Scale 0.5 0.25", "Scale 0.5 0.25\n        RelativeTo \"Output\"")))));
     }
 
     [Test]

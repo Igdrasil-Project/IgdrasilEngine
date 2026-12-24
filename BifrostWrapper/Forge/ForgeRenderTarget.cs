@@ -11,6 +11,8 @@ public sealed class ForgeRenderTarget : ForgeObject
     /// <summary>Returns an independently disposable texture handle for sampling color in later passes.</summary>
     /// <returns>A color texture; throws when the target is depth-only.</returns>
     public ForgeTexture GetColorTexture() => GetTexture(false);
+    /// <summary>Returns an independently retained view of a named color attachment.</summary>
+    public ForgeTexture GetColorTexture(string name) => GetColorTexture(Options.GetColorIndex(name));
     /// <summary>Returns an independently disposable single-sample color texture at the output location index.</summary>
     /// <param name="index">Zero-based color attachment index.</param>
     /// <returns>The stored color or its automatic MSAA resolve.</returns>

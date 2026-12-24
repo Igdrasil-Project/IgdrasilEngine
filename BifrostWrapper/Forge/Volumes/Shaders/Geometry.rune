@@ -1,0 +1,107 @@
+Shader "Forge Volume Geometry"
+{
+    Properties
+    {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
+        Matrix4x4 ViewToBounds = Identity
+        UInt VolumeShape = 0
+        UInt VolumeId = 0
+        UInt VolumeIndex = 0
+        UInt VolumeDepthEncoding = 0
+        Float FarPlane = 100
+        Float NearPlane = 0.1
+        Float MaximumDistance = 1e30
+        Bool ClipNearPlane = false
+        Vector4 ClipRectangle = (-1, -1, 1, 1)
+        Bool ReadPrevious = false
+        UIntTexture2D PreviousIntervals = ""
+    }
+
+    Pass "Intervals"
+    {
+        DepthTest On
+        DepthWrite On
+        DepthCompare LessOrEqual
+        DepthTexture On
+
+        Vertex = """
+            float4 main(float3 position : POSITION) : SV_Position
+            {
+                float2 corner = position.xy * 0.5 + 0.5;
+                return float4(lerp(ClipRectangle.xy, ClipRectangle.zw, corner), 0, 1);
+            }
+        """
+
+        Fragment = """
+            bool ClipSlab(float position, float direction, inout float2 interval)
+            {
+                if (direction == 0) return abs(position) <= 1;
+                float2 bounds = (float2(-1, 1) - position) / direction;
+                interval = float2(max(interval.x, min(bounds.x, bounds.y)), min(interval.y, max(bounds.x, bounds.y)));
+                return interval.y > interval.x;
+            }
+
+            struct Output { uint4 Record : SV_Target0; float Rank : SV_Depth; };
+
+            Output main(float4 position : SV_Position)
+            {
+                uint2 pixel = uint2(position.xy);
+                float3 viewRay = _RuneVolumeViewRay(pixel);
+                float worldUnitsPerViewDepth = length(mul((float3x3)RuneInverseView, viewRay));
+                float3 origin = mul(ViewToBounds, float4(0, 0, 0, 1)).xyz;
+                float3 direction = mul((float3x3)ViewToBounds, viewRay) / worldUnitsPerViewDepth;
+                if (VolumeRayProjection == 1u)
+                {
+                    direction = mul((float3x3)ViewToBounds, RuneGetVolumeRay(pixel).Direction);
+                    worldUnitsPerViewDepth = 1;
+                }
+                float farDistance = FarPlane * worldUnitsPerViewDepth;
+                float opaqueDistance = _RuneVolumeOpaqueDistance(pixel, VolumeDepthEncoding);
+                float limit = min(min(farDistance, MaximumDistance), opaqueDistance);
+                float start = ClipNearPlane ? NearPlane * worldUnitsPerViewDepth : 0;
+                float2 bounds = float2(start, limit);
+
+                if (VolumeShape == 0)
+                {
+                    if (!ClipSlab(origin.x, direction.x, bounds)) discard;
+                    if (!ClipSlab(origin.y, direction.y, bounds)) discard;
+                    if (!ClipSlab(origin.z, direction.z, bounds)) discard;
+                }
+                else
+                {
+                    float speed = length(direction);
+                    if (speed <= 0) discard;
+                    float3 unit = direction / speed;
+                    float middle = -dot(origin, unit);
+                    // The perpendicular distance avoids subtracting two squared distances to a remote sphere.
+                    float3 perpendicular = cross(origin, unit);
+                    float discriminant = 1 - dot(perpendicular, perpendicular);
+                    if (discriminant <= 0) discard;
+                    float radius = sqrt(discriminant);
+                    bounds = float2(max(start, (middle - radius) / speed), min(limit, (middle + radius) / speed));
+                }
+                if (!(bounds.y > bounds.x)) discard;
+                // The depth projection and the sphere solver round independently at a shared boundary.
+                // Treat a clipped sliver of at most two float steps as contact, not a medium interval.
+                if (bounds.y == opaqueDistance && asuint(bounds.y) - asuint(bounds.x) <= 2u) discard;
+
+                float rank = bounds.x / farDistance;
+                if (ReadPrevious)
+                {
+                    uint4 previous = PreviousIntervals.Load(int3(pixel, 0));
+                    float previousRank = asfloat(previous.x) / farDistance;
+                    if (previous.z == 0 || rank < previousRank || (rank == previousRank && VolumeId <= previous.z))
+                        discard;
+                }
+                Output output;
+                output.Record = uint4(asuint(bounds.x), asuint(bounds.y), VolumeId, VolumeIndex);
+                output.Rank = rank;
+                return output;
+            }
+        """
+    }
+}
