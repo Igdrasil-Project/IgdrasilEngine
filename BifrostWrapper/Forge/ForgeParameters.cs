@@ -55,22 +55,48 @@ public sealed class ForgeParameters : IDisposable
     private void Check() { _checkOwner(); ObjectDisposedException.ThrowIf(_disposed,this); }
     private void Changed() { Dirty = true; Version++; }
     private int Offset(string name, ShaderPropertyType type) { Check(); return Layout.Find(name,type).Offset; }
-    private void Floats(string name, ShaderPropertyType type, ReadOnlySpan<float> values, int columns = 0)
+
+    private void Floats(
+        string name,
+        ShaderPropertyType type,
+        ReadOnlySpan<float> values,
+        int columns = 0)
     {
-        var offset = Offset(name,type);
-        var metadata = Layout.Find(name,type).Property.Metadata;
+        Check();
+
+        var entry = Layout.Find(name, type);
+        var metadata = entry.Property.Metadata;
+
         Span<float> accepted = stackalloc float[values.Length];
+
         values.CopyTo(accepted);
-        for(var index=0;index<accepted.Length;index++)
+
+        for (var index = 0; index < accepted.Length; index++)
         {
-            if (!float.IsFinite(accepted[index])) throw new ArgumentOutOfRangeException(nameof(values),"Parameters must contain finite values.");
-            accepted[index]=(float)metadata.ValidateNumber(accepted[index]);
+            if (!float.IsFinite(accepted[index]))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(values),
+                    "Parameters must contain finite values.");
+            }
+
+            accepted[index] =
+                (float)metadata.ValidateNumber(accepted[index]);
         }
-        for (var index = 0; index < values.Length; index++)
+
+        for (var index = 0; index < accepted.Length; index++)
         {
-            var element = columns == 0 ? index * 4 : index / columns * 16 + index % columns * 4;
-            BinaryPrimitives.WriteSingleLittleEndian(_data.AsSpan(offset + element,4),accepted[index]);
+            var offset = columns == 0
+                ? entry.GetOffset(0, index)
+                : entry.GetOffset(
+                    index / columns,
+                    index % columns);
+
+            BinaryPrimitives.WriteSingleLittleEndian(
+                _data.AsSpan(offset, sizeof(float)),
+                accepted[index]);
         }
+
         Changed();
     }
 

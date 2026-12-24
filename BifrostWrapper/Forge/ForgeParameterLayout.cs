@@ -7,7 +7,30 @@ namespace IgdrasilEngine.Engine.Bifrost.Forge;
 /// <summary>Deterministic material schema: 16-byte numeric slots and up to eight named sampled textures.</summary>
 public sealed class ForgeParameterLayout
 {
-    private readonly Dictionary<string,(ShaderPropertyDefinition Property,int Offset,int Texture)> _entries = new(StringComparer.Ordinal);
+    /// <summary>Gets the numeric layout shape for a supported shader property type.</summary>
+    /// <param name="type">Shader property type to describe.</param>
+    /// <returns>The number of columns, number of rows, and byte stride between matrix rows.</returns>
+    /// <exception cref="NotSupportedException">Thrown when <paramref name="type"/> is not a supported numeric property type.</exception>
+    internal static (int Columns, int Rows, int RowStride) GetNumericShape(ShaderPropertyType type) => type switch
+    {
+        ShaderPropertyType.Float or
+            ShaderPropertyType.Int or
+            ShaderPropertyType.UInt or
+            ShaderPropertyType.Bool => (1, 1, 0),
+
+        ShaderPropertyType.Vector2 => (2, 1, 0),
+        ShaderPropertyType.Vector3 => (3, 1, 0),
+        ShaderPropertyType.Vector4 => (4, 1, 0),
+
+        ShaderPropertyType.Matrix2x2 => (2, 2, 8),
+        ShaderPropertyType.Matrix3x3 => (3, 3, 16),
+        ShaderPropertyType.Matrix4x4 => (4, 4, 16),
+
+        _ => throw new NotSupportedException(
+            $"Unsupported numeric property type {type}.")
+    };
+    
+    private readonly Dictionary<string, ForgeParameterEntry> _entries = new(StringComparer.Ordinal);
     /// <summary>Definitions in declaration order.</summary>
     public IReadOnlyList<ShaderPropertyDefinition> Properties { get; }
     /// <summary>Numeric uniform bytes, at most 16384.</summary>
@@ -15,51 +38,137 @@ public sealed class ForgeParameterLayout
     /// <summary>Number of named textures.</summary>
     public int TextureCount { get; }
     internal string? StorageName { get; }
+
     /// <summary>Validates supported types, names, duplicates and portable resource limits.</summary>
     /// <param name="properties">Rune property declarations.</param>
-    public ForgeParameterLayout(IEnumerable<ShaderPropertyDefinition> properties)
+    public ForgeParameterLayout(
+        IEnumerable<ShaderPropertyDefinition> properties)
     {
-        ArgumentNullException.ThrowIfNull(properties); Properties = Array.AsReadOnly(properties.ToArray());
-        var offset = 0; var texture = 0;
+        ArgumentNullException.ThrowIfNull(properties);
+
+        Properties = Array.AsReadOnly(properties.ToArray());
+
+        var allocator = new NumericAllocator();
+        var numeric = new List<ShaderPropertyDefinition>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        var texture = 0;
+
         foreach (var property in Properties)
         {
-            _ = property.CreateDefaultValue(); // Also validates metadata after deserialization, before any native allocation/upload.
+            _ = property.CreateDefaultValue();
+
             ValidateName(property.Name);
-            if (property.Type == ShaderPropertyType.StorageBuffer)
+
+            if (!names.Add(property.Name))
+                throw new ArgumentException(
+                    $"Duplicate property '{property.Name}'.");
+
+            switch (property.Type)
             {
-                if (StorageName is not null || (string)property.CreateDefaultValue()! != "")
-                    throw new ArgumentException("Forge supports one StorageBuffer with an empty default.");
-                StorageName = property.Name;
-                if (!_entries.TryAdd(property.Name, (property, 0, -1)))
-                    throw new ArgumentException($"Duplicate property '{property.Name}'.");
-                continue;
+                case ShaderPropertyType.StorageBuffer:
+                {
+                    if (StorageName is not null ||
+                        (string)property.CreateDefaultValue()! != "")
+                    {
+                        throw new ArgumentException(
+                            "Forge supports one StorageBuffer " +
+                            "with an empty default.");
+                    }
+
+                    StorageName = property.Name;
+
+                    _entries.Add(
+                        property.Name,
+                        new ForgeParameterEntry(property, 0, -1));
+
+                    break;
+                }
+
+                case ShaderPropertyType.Texture2D:
+                case ShaderPropertyType.UIntTexture2D:
+                case ShaderPropertyType.Texture3D:
+                case ShaderPropertyType.TextureCube:
+                {
+                    _entries.Add(
+                        property.Name,
+                        new ForgeParameterEntry(property, 0, texture++));
+
+                    break;
+                }
+
+                case ShaderPropertyType.Float:
+                case ShaderPropertyType.Double:
+                case ShaderPropertyType.Int:
+                case ShaderPropertyType.UInt:
+                case ShaderPropertyType.Bool:
+                case ShaderPropertyType.Vector2:
+                case ShaderPropertyType.Vector3:
+                case ShaderPropertyType.Vector4:
+                case ShaderPropertyType.String:
+                case ShaderPropertyType.Matrix2x2:
+                case ShaderPropertyType.Matrix3x3:
+                case ShaderPropertyType.Matrix4x4:
+                default:
+                {
+                    _ = GetNumericShape(property.Type);
+                    numeric.Add(property);
+
+                    break;
+                }
             }
-            var slots = property.Type switch
-            {
-                ShaderPropertyType.Float or ShaderPropertyType.Int or ShaderPropertyType.UInt or ShaderPropertyType.Bool or
-                ShaderPropertyType.Vector2 or ShaderPropertyType.Vector3 or ShaderPropertyType.Vector4 => 1,
-                ShaderPropertyType.Matrix2x2 => 2, ShaderPropertyType.Matrix3x3 => 3, ShaderPropertyType.Matrix4x4 => 4,
-                ShaderPropertyType.Texture2D or ShaderPropertyType.UIntTexture2D or ShaderPropertyType.Texture3D or ShaderPropertyType.TextureCube => 0,
-                _ => throw new NotSupportedException($"Forge property '{property.Name}' has unsupported type {property.Type}.")
-            };
-            if (!_entries.TryAdd(property.Name,(property,offset,slots == 0 ? texture++ : -1))) throw new ArgumentException($"Duplicate property '{property.Name}'.");
-            offset += slots * 16;
         }
-        if (offset > 16384 || texture > 8) throw new ArgumentException("Forge supports at most 16 KiB of numeric properties and sixteen named textures.");
-        ByteSize = offset; TextureCount = texture;
+
+        // Large properties first, small properties fill remaining gaps.
+        foreach (var property in numeric
+                     .OrderByDescending(property =>
+                     {
+                         var shape = GetNumericShape(property.Type);
+                         return shape.Columns * shape.Rows;
+                     })
+                     .ThenByDescending(property =>
+                         GetNumericShape(property.Type).Columns))
+        {
+            var (columns, rows, stride) =
+                GetNumericShape(property.Type);
+
+            var offset = allocator.Allocate(
+                columns,
+                rows,
+                stride);
+
+            _entries.Add(
+                property.Name,
+                new ForgeParameterEntry(
+                    property,
+                    offset,
+                    -1,
+                    stride));
+        }
+
+        ByteSize = allocator.ByteSize;
+        TextureCount = texture;
+
+        if (ByteSize > 16384 || TextureCount > 8)
+        {
+            throw new ArgumentException(
+                "Forge supports at most 16 KiB of numeric " +
+                "properties and eight named textures.");
+        }
     }
+
     internal static void ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || !Regex.IsMatch(name,@"^[A-Za-z_][A-Za-z0-9_]*$") || name.StartsWith("Rune",StringComparison.Ordinal) || name.StartsWith("_Rune",StringComparison.Ordinal) || name == "main")
             throw new ArgumentException($"Invalid or reserved property identifier '{name}'.");
     }
-    internal (ShaderPropertyDefinition Property,int Offset,int Texture) Find(string name, ShaderPropertyType type)
+    internal ForgeParameterEntry Find(string name, ShaderPropertyType type)
     {
         if (!_entries.TryGetValue(name,out var entry)) throw new KeyNotFoundException($"Unknown material property '{name}'.");
         if (entry.Property.Type != type) throw new ArgumentException($"Property '{name}' is {entry.Property.Type}, not {type}.");
         return entry;
     }
-    internal (ShaderPropertyDefinition Property,int Offset,int Texture) FindTexture(string name)
+    internal ForgeParameterEntry FindTexture(string name)
     {
         if (!_entries.TryGetValue(name,out var entry)) throw new KeyNotFoundException($"Unknown material property '{name}'.");
         if (entry.Texture < 0) throw new ArgumentException($"Property '{name}' is not a texture.");
@@ -67,18 +176,40 @@ public sealed class ForgeParameterLayout
     }
     /// <summary>Validates Forge aliases against the same declarations emitted by runtime lowering, without initializing graphics.</summary>
     public void ValidateBindings(IReadOnlyList<ShaderBindingDefinition> bindings) => _=ToSlang(bindings);
+    
+    internal static string SlangRow(
+        ForgeParameterEntry entry,
+        int row,
+        int columns)
+    {
+        var offset = entry.GetOffset(row, 0);
+
+        var slot = offset / 16;
+        var component = offset % 16 / sizeof(uint);
+
+        var data = $"_RunePropertyData[{slot}]";
+
+        if (columns == 4 && component == 0)
+            return data;
+
+        var swizzle = "xyzw".Substring(component, columns);
+
+        return $"{data}.{swizzle}";
+    }
+    
     internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings)
     {
         var builder = new StringBuilder();
         if (ByteSize != 0) builder.AppendLine($"[[vk::binding(3, 0)]] cbuffer RuneMaterialParameters {{ float4 _RunePropertyData[{ByteSize / 16}]; }};");
         foreach (var property in Properties)
         {
-            var entry = _entries[property.Name]; var slot = entry.Offset / 16;
+            var entry = _entries[property.Name];
             if (property.Type == ShaderPropertyType.StorageBuffer)
             {
                 builder.AppendLine($"[[vk::binding(15, 0)]] StructuredBuffer<uint> {property.Name};");
                 continue;
             }
+
             if (entry.Texture >= 0)
             {
                 var sampler = property.Type switch
@@ -88,24 +219,51 @@ public sealed class ForgeParameterLayout
                     ShaderPropertyType.UIntTexture2D => "Sampler2D<uint4>",
                     _ => "Sampler2D"
                 };
-                var format = property.Type == ShaderPropertyType.UIntTexture2D ? "[vk::image_format(\"unknown\")] " : "";
+                var format = property.Type == ShaderPropertyType.UIntTexture2D
+                    ? "[vk::image_format(\"unknown\")] "
+                    : "";
                 builder.AppendLine($"[[vk::binding({4 + entry.Texture}, 0)]] {format}{sampler} {property.Name};");
                 continue;
             }
+
             var type = property.Type switch
             {
-                ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",
-                ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3", ShaderPropertyType.Vector4 => "float4",
+                ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint",
+                ShaderPropertyType.Bool => "bool",
+                ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3",
+                ShaderPropertyType.Vector4 => "float4",
                 ShaderPropertyType.Matrix2x2 => "float2x2", ShaderPropertyType.Matrix3x3 => "float3x3", _ => "float4x4"
             };
-            var data = $"_RunePropertyData[{slot}]";
+            var (columns, rows, _) = GetNumericShape(property.Type);
+
             var value = property.Type switch
             {
-                ShaderPropertyType.Float => data + ".x", ShaderPropertyType.Int => $"asint({data}.x)", ShaderPropertyType.UInt => $"asuint({data}.x)", ShaderPropertyType.Bool => $"(asuint({data}.x) != 0)",
-                ShaderPropertyType.Vector2 => data + ".xy", ShaderPropertyType.Vector3 => data + ".xyz", ShaderPropertyType.Vector4 => data,
-                _ => type + "(" + string.Join(",",Enumerable.Range(slot,property.Type == ShaderPropertyType.Matrix2x2 ? 2 : property.Type == ShaderPropertyType.Matrix3x3 ? 3 : 4)
-                    .Select(index => $"_RunePropertyData[{index}]" + (property.Type == ShaderPropertyType.Matrix2x2 ? ".xy" : property.Type == ShaderPropertyType.Matrix3x3 ? ".xyz" : ""))) + ")"
+                ShaderPropertyType.Float => SlangRow(entry, 0, columns),
+
+                ShaderPropertyType.Int =>
+                    $"asint({SlangRow(entry, 0, columns)})",
+
+                ShaderPropertyType.UInt =>
+                    $"asuint({SlangRow(entry, 0, columns)})",
+
+                ShaderPropertyType.Bool =>
+                    $"(asuint({SlangRow(entry, 0, columns)}) != 0u)",
+
+                ShaderPropertyType.Vector2 or
+                    ShaderPropertyType.Vector3 or
+                    ShaderPropertyType.Vector4 => SlangRow(entry, 0, columns),
+
+                ShaderPropertyType.Matrix2x2 or
+                    ShaderPropertyType.Matrix3x3 or
+                    ShaderPropertyType.Matrix4x4 =>
+                    $"{type}({string.Join(", ",
+                        Enumerable.Range(0, rows)
+                            .Select(row => SlangRow(entry, row, columns)))})",
+
+                _ => throw new NotSupportedException(
+                    $"Unsupported property type {property.Type}.")
             };
+
             builder.AppendLine($"static {type} {property.Name} = {value};");
         }
         var symbols = new HashSet<string>(_entries.Keys,StringComparer.Ordinal);
@@ -148,5 +306,87 @@ public sealed class ForgeParameterLayout
             builder.AppendLine($"#define {binding.TargetName} {source.Property.Name}");
         }
         return builder.ToString();
+    }
+    
+    private sealed class NumericAllocator
+    {
+        private readonly List<int> _slots = [];
+
+        public int ByteSize => _slots.Count * 16;
+
+        public int Allocate(
+            int columns,
+            int rows,
+            int rowStride)
+        {
+            var stride = rowStride / sizeof(uint);
+
+            for (var slot = 0; slot <= _slots.Count; slot++)
+            {
+                for (var component = 0;
+                     component <= 4 - columns;
+                     component++)
+                {
+                    var start = slot * 4 + component;
+
+                    if (!CanAllocate(start, columns, rows, stride))
+                        continue;
+
+                    Reserve(start, columns, rows, stride);
+
+                    return start * sizeof(uint);
+                }
+            }
+
+            throw new InvalidOperationException(
+                "Unable to allocate numeric property.");
+        }
+
+        private bool CanAllocate(
+            int start,
+            int columns,
+            int rows,
+            int stride)
+        {
+            for (var row = 0; row < rows; row++)
+            {
+                var word = start + row * stride;
+
+                var slot = word / 4;
+                var component = word % 4;
+
+                if (component + columns > 4)
+                    return false;
+
+                var mask = ((1 << columns) - 1) << component;
+
+                if (slot < _slots.Count &&
+                    (_slots[slot] & mask) != 0)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private void Reserve(
+            int start,
+            int columns,
+            int rows,
+            int stride)
+        {
+            for (var row = 0; row < rows; row++)
+            {
+                var word = start + row * stride;
+
+                var slot = word / 4;
+                var component = word % 4;
+
+                while (_slots.Count <= slot)
+                    _slots.Add(0);
+
+                _slots[slot] |=
+                    ((1 << columns) - 1) << component;
+            }
+        }
     }
 }

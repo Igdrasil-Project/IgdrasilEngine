@@ -50,9 +50,12 @@ internal sealed class ForgeRuneInstanceLayout
 
     internal object Get(ForgeParameters parameters, ShaderPropertyDefinition property)
     {
-        var offset = Layout.Find(property.Name, property.Type).Offset;
+        var entry = Layout.Find(property.Name, property.Type);
+        var offset = entry.Offset;
+
         float Read(int row, int column) =>
-            BinaryPrimitives.ReadSingleLittleEndian(parameters.Data[(offset + row * 16 + column * 4)..]);
+            BinaryPrimitives.ReadSingleLittleEndian(
+                parameters.Data[entry.GetOffset(row, column)..]);
         return property.Type switch
         {
             ShaderPropertyType.Bool => BinaryPrimitives.ReadUInt32LittleEndian(parameters.Data[offset..]) != 0,
@@ -88,8 +91,15 @@ internal sealed class ForgeRuneInstanceLayout
         foreach (var property in Layout.Properties)
         {
             var (type, columns, rows) = SlangShape(property.Type);
-            var offset = HeaderWords + Layout.Find(property.Name, property.Type).Offset / sizeof(uint);
-            string Word(int row, int column) => $"{StorageProperty}[index + {offset + row * 4 + column}u]";
+            var entry = Layout.Find(property.Name, property.Type);
+
+            string Word(int row, int column)
+            {
+                var offset = HeaderWords +
+                             entry.GetOffset(row, column) / sizeof(uint);
+
+                return $"{StorageProperty}[index + {offset}u]";
+            }
             var expression = property.Type switch
             {
                 ShaderPropertyType.Bool => Word(0,0) + " != 0u",
