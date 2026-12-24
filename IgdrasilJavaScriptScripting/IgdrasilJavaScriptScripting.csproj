@@ -17,5 +17,6 @@
     <ItemGroup>
         <PackageReference Include="JavaScriptEngineSwitcher.V8" Version="3.31.0" />
         <PackageReference Include="Microsoft.ClearScript" Version="7.5.0" />
+        <PackageReference Include="Microsoft.ClearScript.V8.Native.linux-x64" Version="7.5.0" />
     </ItemGroup>
 </Project>

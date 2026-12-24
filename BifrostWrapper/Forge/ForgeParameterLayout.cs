@@ -97,18 +97,6 @@ public sealed class ForgeParameterLayout
                     break;
                 }
 
-                case ShaderPropertyType.Float:
-                case ShaderPropertyType.Double:
-                case ShaderPropertyType.Int:
-                case ShaderPropertyType.UInt:
-                case ShaderPropertyType.Bool:
-                case ShaderPropertyType.Vector2:
-                case ShaderPropertyType.Vector3:
-                case ShaderPropertyType.Vector4:
-                case ShaderPropertyType.String:
-                case ShaderPropertyType.Matrix2x2:
-                case ShaderPropertyType.Matrix3x3:
-                case ShaderPropertyType.Matrix4x4:
                 default:
                 {
                     _ = GetNumericShape(property.Type);
@@ -177,27 +165,51 @@ public sealed class ForgeParameterLayout
     /// <summary>Validates Forge aliases against the same declarations emitted by runtime lowering, without initializing graphics.</summary>
     public void ValidateBindings(IReadOnlyList<ShaderBindingDefinition> bindings) => _=ToSlang(bindings);
     
-    internal static string SlangRow(
-        ForgeParameterEntry entry,
-        int row,
-        int columns)
+    internal static string SlangRow(ForgeParameterEntry entry, int row, int columns)
     {
-        var offset = entry.GetOffset(row, 0);
-
-        var slot = offset / 16;
-        var component = offset % 16 / sizeof(uint);
-
-        var data = $"_RunePropertyData[{slot}]";
-
-        if (columns == 4 && component == 0)
-            return data;
-
-        var swizzle = "xyzw".Substring(component, columns);
-
-        return $"{data}.{swizzle}";
+        return ForgeNumericProperty.FormatRow(entry.GetOffset(row, 0), columns);
     }
-    
-    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings)
+
+    internal bool TryGetNumericProperty(string name, out ForgeNumericProperty property)
+    {
+        if (_entries.TryGetValue(name, out var entry) && entry.Texture < 0 &&
+            entry.Property.Type != ShaderPropertyType.StorageBuffer)
+        {
+            property = new ForgeNumericProperty(entry.Property.Name, entry.Property.Type,
+                entry.Offset, entry.RowStride);
+            return true;
+        }
+        property = default;
+        return false;
+    }
+
+    internal static string SlangTypeName(ShaderPropertyType type) => type switch
+    {
+        ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int",
+        ShaderPropertyType.UInt => "uint", ShaderPropertyType.Bool => "bool",
+        ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3",
+        ShaderPropertyType.Vector4 => "float4", ShaderPropertyType.Matrix2x2 => "float2x2",
+        ShaderPropertyType.Matrix3x3 => "float3x3", ShaderPropertyType.Matrix4x4 => "float4x4",
+        _ => throw new NotSupportedException($"Unsupported numeric property type {type}.")
+    };
+
+    internal static string ToSlangPropertyValue(ForgeNumericProperty property)
+    {
+        var (columns, rows, _) = GetNumericShape(property.Type);
+        var data = property.SlangRow(0);
+        return property.Type switch
+        {
+            ShaderPropertyType.Int => $"asint({data})",
+            ShaderPropertyType.UInt => $"asuint({data})",
+            ShaderPropertyType.Bool => $"(asuint({data}) != 0u)",
+            _ when rows == 1 => data,
+            _ => $"{SlangTypeName(property.Type)}({string.Join(", ", Enumerable.Range(0, rows).Select(property.SlangRow))})"
+        };
+    }
+
+    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings) => ToSlang(bindings, null);
+
+    internal string ToSlang(IReadOnlyList<ShaderBindingDefinition> bindings, IReadOnlySet<string>? materializedProperties)
     {
         var builder = new StringBuilder();
         if (ByteSize != 0) builder.AppendLine($"[[vk::binding(3, 0)]] cbuffer RuneMaterialParameters {{ float4 _RunePropertyData[{ByteSize / 16}]; }};");
@@ -226,44 +238,11 @@ public sealed class ForgeParameterLayout
                 continue;
             }
 
-            var type = property.Type switch
-            {
-                ShaderPropertyType.Float => "float", ShaderPropertyType.Int => "int", ShaderPropertyType.UInt => "uint",
-                ShaderPropertyType.Bool => "bool",
-                ShaderPropertyType.Vector2 => "float2", ShaderPropertyType.Vector3 => "float3",
-                ShaderPropertyType.Vector4 => "float4",
-                ShaderPropertyType.Matrix2x2 => "float2x2", ShaderPropertyType.Matrix3x3 => "float3x3", _ => "float4x4"
-            };
-            var (columns, rows, _) = GetNumericShape(property.Type);
-
-            var value = property.Type switch
-            {
-                ShaderPropertyType.Float => SlangRow(entry, 0, columns),
-
-                ShaderPropertyType.Int =>
-                    $"asint({SlangRow(entry, 0, columns)})",
-
-                ShaderPropertyType.UInt =>
-                    $"asuint({SlangRow(entry, 0, columns)})",
-
-                ShaderPropertyType.Bool =>
-                    $"(asuint({SlangRow(entry, 0, columns)}) != 0u)",
-
-                ShaderPropertyType.Vector2 or
-                    ShaderPropertyType.Vector3 or
-                    ShaderPropertyType.Vector4 => SlangRow(entry, 0, columns),
-
-                ShaderPropertyType.Matrix2x2 or
-                    ShaderPropertyType.Matrix3x3 or
-                    ShaderPropertyType.Matrix4x4 =>
-                    $"{type}({string.Join(", ",
-                        Enumerable.Range(0, rows)
-                            .Select(row => SlangRow(entry, row, columns)))})",
-
-                _ => throw new NotSupportedException(
-                    $"Unsupported property type {property.Type}.")
-            };
-
+            if (materializedProperties is not null && !materializedProperties.Contains(property.Name))
+                continue;
+            var type = SlangTypeName(property.Type);
+            var value = ToSlangPropertyValue(new ForgeNumericProperty(property.Name, property.Type,
+                entry.Offset, entry.RowStride));
             builder.AppendLine($"static {type} {property.Name} = {value};");
         }
         var symbols = new HashSet<string>(_entries.Keys,StringComparer.Ordinal);

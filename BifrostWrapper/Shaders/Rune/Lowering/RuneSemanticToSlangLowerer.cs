@@ -59,6 +59,115 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
                 $"Rune shader '{definition.Name ?? request.GetSourceIdentifier()}' does not contain stage '{request.Stage.Type}'.");
         }
 
+        var compute = stage.Type == ShaderType.ComputeShader && pass.Execution?.Draw == ShaderPassDrawMode.Compute;
+        var code = stage.Code ?? string.Empty;
+        string? computeFormat = null;
+        string? computeElementType = null;
+        if (compute)
+        {
+            var execution = pass.Execution!;
+            var target = definition.RenderTargets.Single(item => item.Name == execution.Target);
+            computeFormat = target.ColorFormats[checked((int)execution.OutputColorIndex)] switch
+            {
+                ForgeRenderTargetColorFormat.Rgba8 => "rgba8",
+                ForgeRenderTargetColorFormat.Rgba16Float => "rgba16f",
+                ForgeRenderTargetColorFormat.Rgba32Float => "rgba32f",
+                ForgeRenderTargetColorFormat.R32Uint => "r32ui", ForgeRenderTargetColorFormat.Rg32Uint => "rg32ui", ForgeRenderTargetColorFormat.Rgba32Uint => "rgba32ui",
+                _ => throw new ShaderCompilationException("Compute output requires a linear storage format.")
+            };
+            computeElementType = target.ColorFormats[(int)execution.OutputColorIndex] switch { ForgeRenderTargetColorFormat.R32Uint => "uint", ForgeRenderTargetColorFormat.Rg32Uint => "uint2", ForgeRenderTargetColorFormat.Rgba32Uint => "uint4", _ => "float4" };
+            var threads = Regex.Match(code,@"\[\s*numthreads\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]");
+            if (threads.Success)
+            {
+                if (uint.Parse(threads.Groups[1].Value) != execution.ThreadsX || uint.Parse(threads.Groups[2].Value) != execution.ThreadsY || uint.Parse(threads.Groups[3].Value) != execution.ThreadsZ)
+                    throw new ShaderCompilationException("numthreads must match the Rune Threads declaration.");
+            }
+            else
+            {
+                if (Regex.IsMatch(code,@"\bnumthreads\s*\(")) throw new ShaderCompilationException("Rune numthreads requires literal sizes matching Threads.");
+                var main = new Regex(@"\bvoid\s+main\s*\(");
+                if (!main.IsMatch(code)) throw new ShaderCompilationException("Rune Compute requires void main(...).");
+                code = main.Replace(code,$"[numthreads({execution.ThreadsX}, {execution.ThreadsY}, {execution.ThreadsZ})] void main(",1);
+            }
+        }
+        var modules = request.RuneModules.Count == 0 ? definition.GetModulesForStage(pass.Name, stage.Type) : request.RuneModules;
+        if (editorPreview && definition.IsAbstract && !stage.IsGenerated)
+            modules = definition.GetEditorContractModules(modules);
+        // Schema tags belong to the entire linked program, not the selected stage.
+        var instanceSchemas = (definition.InstanceSchemas.Count != 0
+            ? definition.InstanceSchemas : RuneShaderDefinition.GetInstanceSchemas(modules))
+            .ToDictionary(schema => schema.Module, StringComparer.Ordinal);
+        if (!request.UseForgeParameters && instanceSchemas.Count != 0)
+            throw new ShaderCompilationException("Rune InstanceProperties require the Forge parameter layout.");
+
+        var stageMapping = !request.Stage.IsGenerated ? (request.Stage.SourceMap ?? stage.SourceMap) : null;
+        if (stageMapping is { } mappingBeforeRewrite)
+            code = mappingBeforeRewrite.RestoreIndentation(code);
+
+        // Semantic Forge-property lowering: rewrite direct reads (property elements, components and
+        // instance fields) into buffer reads before emitting declarations. Unsupported references stay
+        // on the existing static materialisation path by keeping their declarations in the preamble.
+        ForgeParameterLayout? parameterLayout = null;
+        RuneForgePropertyRewriter? propertyRewriter = null;
+        string? rewrittenRaySource = null;
+        string? rewrittenDepthSource = null;
+        string? rewrittenIntervalSource = null;
+        var usesVolumes = false;
+        var includeVolumeDepth = false;
+        var instanceLayouts = new Dictionary<string, ForgeRuneInstanceLayout>(StringComparer.Ordinal);
+        foreach (var schema in instanceSchemas.Values)
+            instanceLayouts[schema.Module] = new ForgeRuneInstanceLayout(schema);
+        if (request.UseForgeParameters)
+        {
+            parameterLayout = new ForgeParameterLayout(definition.Properties);
+            propertyRewriter = new RuneForgePropertyRewriter(parameterLayout, definition.Bindings);
+            Dictionary<string, ForgeRuneInstanceLayout> InstanceMap(ForgeRuneInstanceLayout? unqualified)
+            {
+                var map = new Dictionary<string, ForgeRuneInstanceLayout>(StringComparer.Ordinal);
+                foreach (var layout in instanceLayouts.Values)
+                    map[layout.Schema.Module.Replace("/", "::", StringComparison.Ordinal) + "::"] = layout;
+                if (unqualified is not null) map[string.Empty] = unqualified;
+                return map;
+            }
+            if (!string.IsNullOrEmpty(code) && instanceLayouts.Count != 0)
+            {
+                var instanceMap = InstanceMap(null);
+                code = new RuneInstancePropertyRewriter(instanceMap).Rewrite(code);
+            }
+            if (!string.IsNullOrEmpty(code))
+                code = propertyRewriter.Rewrite(code);
+            var rewrittenModules = new List<RuneModuleSource>(modules.Count);
+            foreach (var module in modules)
+            {
+                var moduleCode = module.Code;
+                if (!string.IsNullOrEmpty(moduleCode))
+                {
+                    if (instanceLayouts.Count != 0)
+                    {
+                        ForgeRuneInstanceLayout? currentLayout = null;
+                        if (instanceSchemas.TryGetValue(module.Name, out var moduleSchema))
+                            instanceLayouts.TryGetValue(moduleSchema.Module, out currentLayout);
+                        moduleCode = new RuneInstancePropertyRewriter(InstanceMap(currentLayout)).Rewrite(moduleCode);
+                    }
+                    moduleCode = propertyRewriter.Rewrite(moduleCode);
+                }
+                rewrittenModules.Add(new RuneModuleSource(module.Name, module.Document, moduleCode, module.FirstLine,
+                    module.Properties.ToList(), module.Bindings.ToList(), module.InstanceProperties.ToList()));
+            }
+            modules = rewrittenModules;
+            usesVolumes = ForgeVolumeShaderDeclarations.UsesIntervals(definition);
+            if (usesVolumes) ForgeVolumeShaderDeclarations.Validate(definition);
+            includeVolumeDepth = stage.Type != ShaderType.VertexShader &&
+                definition.Properties.Any(property => property.Name == ForgeVolumeShaderDeclarations.DepthEncodingProperty) &&
+                (pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null);
+            if (includeVolumeDepth)
+            {
+                rewrittenRaySource = propertyRewriter.Rewrite(ForgeVolumeShaderDeclarations.RaySource);
+                rewrittenDepthSource = propertyRewriter.Rewrite(ForgeVolumeShaderDeclarations.DepthSource);
+                if (usesVolumes) rewrittenIntervalSource = propertyRewriter.Rewrite(ForgeVolumeShaderDeclarations.IntervalSource);
+            }
+        }
+
         var sourceBuilder = new StringBuilder();
         var warnings = new List<string>();
 
@@ -66,7 +175,6 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         sourceBuilder.AppendLine("// Semantic lowering stage: Rune -> Slang preamble injection.");
         sourceBuilder.AppendLine();
 
-        var compute = stage.Type == ShaderType.ComputeShader && pass.Execution?.Draw == ShaderPassDrawMode.Compute;
         if ((pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null) && (stage.Type == ShaderType.FragmentShader || compute || request.UseForgeParameters))
         {
             sourceBuilder.AppendLine("[[vk::binding(2, 0)]] Sampler2D RuneDepth;");
@@ -111,16 +219,16 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             sourceBuilder.AppendLine("float2 RuneTextureTexelSize(Sampler2D<uint4> t) { return 1.0 / float2(RuneTextureSize(t)); }");
             sourceBuilder.AppendLine("static float4x4 RuneProjection = transpose(float4x4(_RuneCameraColumns[0], _RuneCameraColumns[1], _RuneCameraColumns[2], _RuneCameraColumns[3]));");
             sourceBuilder.AppendLine("static float4x4 RuneInverseProjection = transpose(float4x4(_RuneCameraColumns[4], _RuneCameraColumns[5], _RuneCameraColumns[6], _RuneCameraColumns[7]));");
-            sourceBuilder.Append(new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings));
-            var usesVolumes = ForgeVolumeShaderDeclarations.UsesIntervals(definition);
-            if (usesVolumes) ForgeVolumeShaderDeclarations.Validate(definition);
-            if (stage.Type != ShaderType.VertexShader &&
-                definition.Properties.Any(property => property.Name == ForgeVolumeShaderDeclarations.DepthEncodingProperty) &&
-                (pass.RenderState?.UsesDepthTexture == true || pass.Execution?.InputDepth is not null))
+            var materializedProperties = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in parameterLayout!.Properties)
+                if (parameterLayout.TryGetNumericProperty(property.Name, out var numeric) && propertyRewriter!.RequiresMaterialization(numeric.Name))
+                    materializedProperties.Add(property.Name);
+            sourceBuilder.Append(parameterLayout.ToSlang(definition.Bindings, materializedProperties));
+            if (includeVolumeDepth)
             {
-                sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.RaySource);
-                sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.DepthSource);
-                if (usesVolumes) sourceBuilder.AppendLine(ForgeVolumeShaderDeclarations.IntervalSource);
+                sourceBuilder.AppendLine(rewrittenRaySource);
+                sourceBuilder.AppendLine(rewrittenDepthSource);
+                if (usesVolumes) sourceBuilder.AppendLine(rewrittenIntervalSource);
             }
         }
         else
@@ -132,47 +240,13 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         if (sourceBuilder.Length > 0 && sourceBuilder[^1] != '\n')
             sourceBuilder.AppendLine();
 
-        var code = stage.Code ?? string.Empty;
         if (compute)
         {
             sourceBuilder.AppendLine("[[vk::binding(16, 0)]] RWStructuredBuffer<uint> RuneWork;");
-            var execution = pass.Execution!;
-            var target = definition.RenderTargets.Single(item => item.Name == execution.Target);
-            var format = target.ColorFormats[checked((int)execution.OutputColorIndex)] switch
-            {
-                ForgeRenderTargetColorFormat.Rgba8 => "rgba8",
-                ForgeRenderTargetColorFormat.Rgba16Float => "rgba16f",
-                ForgeRenderTargetColorFormat.Rgba32Float => "rgba32f",
-                ForgeRenderTargetColorFormat.R32Uint => "r32ui", ForgeRenderTargetColorFormat.Rg32Uint => "rg32ui", ForgeRenderTargetColorFormat.Rgba32Uint => "rgba32ui",
-                _ => throw new ShaderCompilationException("Compute output requires a linear storage format.")
-            };
-            var elementType = target.ColorFormats[(int)execution.OutputColorIndex] switch { ForgeRenderTargetColorFormat.R32Uint => "uint", ForgeRenderTargetColorFormat.Rg32Uint => "uint2", ForgeRenderTargetColorFormat.Rgba32Uint => "uint4", _ => "float4" };
-            sourceBuilder.AppendLine($"[[vk::binding(0, 0)]] [vk::image_format(\"{format}\")] RWTexture2D<{elementType}> RuneOutput;");
+            sourceBuilder.AppendLine($"[[vk::binding(0, 0)]] [vk::image_format(\"{computeFormat}\")] RWTexture2D<{computeElementType}> RuneOutput;");
             sourceBuilder.AppendLine("uint2 RuneOutputSize() { uint w,h; RuneOutput.GetDimensions(w,h); return uint2(w,h); }");
-            sourceBuilder.AppendLine($"void RuneStore(uint2 p, {elementType} value) {{ if (all(p < RuneOutputSize())) RuneOutput[p] = value; }}");
-            var threads = Regex.Match(code,@"\[\s*numthreads\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]");
-            if (threads.Success)
-            {
-                if (uint.Parse(threads.Groups[1].Value) != execution.ThreadsX || uint.Parse(threads.Groups[2].Value) != execution.ThreadsY || uint.Parse(threads.Groups[3].Value) != execution.ThreadsZ)
-                    throw new ShaderCompilationException("numthreads must match the Rune Threads declaration.");
-            }
-            else
-            {
-                if (Regex.IsMatch(code,@"\bnumthreads\s*\(")) throw new ShaderCompilationException("Rune numthreads requires literal sizes matching Threads.");
-                var main = new Regex(@"\bvoid\s+main\s*\(");
-                if (!main.IsMatch(code)) throw new ShaderCompilationException("Rune Compute requires void main(...).");
-                code = main.Replace(code,$"[numthreads({execution.ThreadsX}, {execution.ThreadsY}, {execution.ThreadsZ})] void main(",1);
-            }
+            sourceBuilder.AppendLine($"void RuneStore(uint2 p, {computeElementType} value) {{ if (all(p < RuneOutputSize())) RuneOutput[p] = value; }}");
         }
-        var modules = request.RuneModules.Count == 0 ? definition.GetModulesForStage(pass.Name, stage.Type) : request.RuneModules;
-        if (editorPreview && definition.IsAbstract && !stage.IsGenerated)
-            modules = definition.GetEditorContractModules(modules);
-        // Schema tags belong to the entire linked program, not the selected stage.
-        var instanceSchemas = (definition.InstanceSchemas.Count != 0
-            ? definition.InstanceSchemas : RuneShaderDefinition.GetInstanceSchemas(modules))
-            .ToDictionary(schema => schema.Module, StringComparer.Ordinal);
-        if (!request.UseForgeParameters && instanceSchemas.Count != 0)
-            throw new ShaderCompilationException("Rune InstanceProperties require the Forge parameter layout.");
         foreach (var module in modules)
         {
             // Generated fullscreen vertex code does not call user module functions.
@@ -181,7 +255,12 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
             if (!hasSchema && string.IsNullOrWhiteSpace(module.Code)) continue;
             var namespaces = module.Name.Split('/');
             foreach (var name in namespaces) sourceBuilder.Append("namespace ").Append(name).AppendLine(" {");
-            if (hasSchema) new ForgeRuneInstanceLayout(schema!).WriteSlang(sourceBuilder);
+            if (hasSchema)
+            {
+                if (!instanceLayouts.TryGetValue(schema!.Module, out var instanceLayout))
+                    instanceLayout = new ForgeRuneInstanceLayout(schema);
+                instanceLayout.WriteSlang(sourceBuilder);
+            }
             sourceBuilder.Append("#line ").Append(module.FirstLine + 1).Append(" \"")
                 .Append(module.Document.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("\"");
             sourceBuilder.AppendLine(module.Code);
@@ -189,11 +268,10 @@ public sealed class RuneSemanticToSlangLowerer : IRuneToSlangLowerer
         }
 
         var prefixLines = sourceBuilder.ToString().Count(character => character=='\n');
-        if (!request.Stage.IsGenerated && (request.Stage.SourceMap ?? stage.SourceMap) is { } mapping)
+        if (stageMapping is { } mapping)
         {
             // Restore stripped indentation so compiler columns are original Rune columns.
             sourceBuilder.AppendLine($"#line {mapping.FirstLine+1} \"{mapping.Document.Replace("\\","\\\\",StringComparison.Ordinal).Replace("\"","\\\"",StringComparison.Ordinal)}\"");
-            code = mapping.RestoreIndentation(code);
         }
         else if (modules.Count > 0) sourceBuilder.AppendLine("#line 1 \"generated-rune\"");
         sourceBuilder.AppendLine(code);
