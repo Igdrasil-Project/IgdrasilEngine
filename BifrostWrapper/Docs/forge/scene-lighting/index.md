@@ -145,8 +145,8 @@ Properties
 }
 ~~~
 
-Порядок Texture2D задаёт независимые combined image/sampler bindings 4..11 set 0,
-максимум восемь. В приведённом порядке шесть текстур занимают bindings 4..9.
+Порядок Texture2D задаёт независимые combined image/sampler bindings 4..11 и 17..24 set 0,
+максимум шестнадцать. В приведённом порядке шесть текстур занимают bindings 4..9.
 Чтение в Slang: Albedo.SampleLevel(uv, 0). Собственный SamplerState для этих
 combined samplers не объявляется. Scalar/vector/matrix Properties идут в прежний
 numeric buffer binding 3, по прежним правилам 16-byte slots.

@@ -80,14 +80,14 @@ public static class TaskManager
         _renderMultiThreaded = renderMultiThreaded;
         
         // Initialize category queues
-        CategoryQueues[TaskCategory.Loading] = new TaskQueue(loggerFactory, 4, "Loading");
-        CategoryQueues[TaskCategory.Compute] = new TaskQueue(loggerFactory, int.Max(1, Environment.ProcessorCount - 1), "Compute");
-        CategoryQueues[TaskCategory.IO] = new TaskQueue(loggerFactory, 8, "IO");
-        CategoryQueues[TaskCategory.Network] = new TaskQueue(loggerFactory, 2, "Network");
-        CategoryQueues[TaskCategory.General] = new TaskQueue(loggerFactory, Environment.ProcessorCount, "General");
+        CategoryQueues[TaskCategory.Loading] = new TaskQueue(SetTaskWaiting, loggerFactory, 4, "Loading");
+        CategoryQueues[TaskCategory.Compute] = new TaskQueue(SetTaskWaiting, loggerFactory, int.Max(1, Environment.ProcessorCount - 1), "Compute");
+        CategoryQueues[TaskCategory.IO] = new TaskQueue(SetTaskWaiting, loggerFactory, 8, "IO");
+        CategoryQueues[TaskCategory.Network] = new TaskQueue(SetTaskWaiting, loggerFactory, 2, "Network");
+        CategoryQueues[TaskCategory.General] = new TaskQueue(SetTaskWaiting, loggerFactory, Environment.ProcessorCount, "General");
         
         // Initialize the render queue with a specified mode
-        _renderQueue = new RenderTaskQueue(loggerFactory, renderMultiThreaded, renderThreadCount);
+        _renderQueue = new RenderTaskQueue(SetTaskWaiting, loggerFactory, renderMultiThreaded, renderThreadCount);
         
         _initialized = true;
         _logger?.Info($"Task Manager initialized! Render mode: {(renderMultiThreaded ? "Multi-threaded" : "Single-threaded")}");
@@ -475,7 +475,7 @@ public static class TaskManager
         
         // Create a new queue with a new mode
         _renderMultiThreaded = multiThreaded;
-        _renderQueue = new RenderTaskQueue(_loggerFactory, multiThreaded, threadCount);
+        _renderQueue = new RenderTaskQueue(SetTaskWaiting, _loggerFactory, multiThreaded, threadCount);
         
         _logger?.Info("Render mode switched successfully");
     }
@@ -493,7 +493,7 @@ public static class TaskManager
     }
 
     // Scheduling state is published by the queues, so waiting never calls user predicates on another thread.
-    internal static void SetTaskWaiting(ITask task, bool waiting)
+    private static void SetTaskWaiting(ITask task, bool waiting)
     {
         if (ActiveTasks.TryGetValue(task, out var info)) Volatile.Write(ref info.Waiting, waiting ? 1 : 0);
     }

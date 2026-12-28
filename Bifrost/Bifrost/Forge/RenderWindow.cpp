@@ -42,10 +42,13 @@ namespace bifrost::forge
         {
             _state->CollectGpuProfiles();
             auto& slot = _state->slots.at(next.frame.slot);
-            // The slot fence has completed. Reuse descriptor sets instead of freeing
-            // them: Vulkan descriptor destruction conservatively waits the whole device.
+            // BeginFrame waited for this slot, not the entire device. Other slots and
+            // windows retain their own references until their respective fences signal.
+            if (slot.retainedSerial && slot.retainedSerial != _state->loop->CompletedSerial(next.frame.slot))
+                throw std::logic_error("Forge submission still in flight on slot reuse.");
             slot.retained.clear();
             slot.retainedPasses.clear();
+            slot.retainedSerial = 0;
         }
         catch (...) { _state->Cancel(next.frame.serial); throw; }
         const auto now = std::chrono::steady_clock::now();

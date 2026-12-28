@@ -12,8 +12,9 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <InternalsVisibleTo Include="IgdrasilProjectTests" />
       <ProjectReference Include="..\IgdrasilECS\IgdrasilECS.csproj" />
-      <ProjectReference Include="..\IgdrasilRender\IgdrasilRender.csproj" />
+      <ProjectReference Include="..\IgdrasilLogging\IgdrasilLogging.csproj" />
     </ItemGroup>
 
     <ItemGroup>

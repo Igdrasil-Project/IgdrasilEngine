@@ -31,6 +31,7 @@ internal class TaskQueue : IDisposable
     /// Логгер для очереди задач.
     /// </summary>
     private readonly ILogger? _logger;
+    private readonly Action<ITask, bool> _setTaskWaiting;
     /// <summary>
     /// Флаг, указывающий на то, что очередь была освобождена.
     /// </summary>
@@ -44,11 +45,13 @@ internal class TaskQueue : IDisposable
     /// <summary>
     /// Создает очередь задач с указанным количеством рабочих потоков.
     /// </summary>
+    /// <param name="setTaskWaiting">Обновляет состояние ожидания задачи у владельца очереди.</param>
     /// <param name="loggerFactory">Функция получения логгера по имени.</param>
     /// <param name="maxThreads">Максимальное количество рабочих потоков.</param>
     /// <param name="threadPrefix">Префикс имени для рабочих потоков.</param>
-    public TaskQueue(Func<string, ILogger>? loggerFactory, int maxThreads, string threadPrefix)
+    public TaskQueue(Action<ITask, bool> setTaskWaiting, Func<string, ILogger>? loggerFactory, int maxThreads, string threadPrefix)
     {
+        _setTaskWaiting = setTaskWaiting;
         _logger = loggerFactory?.Invoke($"TaskQueue-{threadPrefix}");
         _semaphore = new SemaphoreSlim(0);
         _timer = new Timer(ReleaseDueTasks, null, Timeout.Infinite, Timeout.Infinite);
@@ -83,13 +86,13 @@ internal class TaskQueue : IDisposable
             if (_disposed) return false;
             if (due > DateTime.Now)
             {
-                TaskManager.SetTaskWaiting(wrapper.Task, true);
+                _setTaskWaiting(wrapper.Task, true);
                 _waiting.Enqueue(wrapper, due);
                 ArmTimer();
             }
             else
             {
-                TaskManager.SetTaskWaiting(wrapper.Task, false);
+                _setTaskWaiting(wrapper.Task, false);
                 _queue.Enqueue(wrapper, wrapper.Task.Priority);
                 _semaphore.Release();
             }
@@ -111,7 +114,7 @@ internal class TaskQueue : IDisposable
                     future.Add((wrapper, due));
                 else
                 {
-                    TaskManager.SetTaskWaiting(wrapper.Task, false);
+                    _setTaskWaiting(wrapper.Task, false);
                     _queue.Enqueue(wrapper, wrapper.Task.Priority);
                     _semaphore.Release();
                 }
@@ -137,7 +140,7 @@ internal class TaskQueue : IDisposable
             while (_waiting.TryPeek(out _, out var due) && due <= now)
             {
                 var wrapper = _waiting.Dequeue();
-                TaskManager.SetTaskWaiting(wrapper.Task, false);
+                _setTaskWaiting(wrapper.Task, false);
                 _queue.Enqueue(wrapper, wrapper.Task.Priority);
                 _semaphore.Release();
             }

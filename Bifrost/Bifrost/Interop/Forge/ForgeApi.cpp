@@ -3,7 +3,9 @@
 #include "ForgeHandleEntry.h"
 #include "../../Vulkan/Forge/VulkanForgeBootstrap.h"
 #include "../../Vulkan/PhysicalDevices/VulkanPhysicalDevice.h"
+#include <atomic>
 #include <mutex>
+#include <vector>
 #include <unordered_map>
 #include <cstring>
 #include <cstdio>
@@ -15,21 +17,25 @@ namespace
     using namespace bifrost;
     std::mutex handlesMutex;
     std::unordered_map<uint64_t, std::shared_ptr<interop::ForgeHandleEntry>> handles;
+    using ReleaseQueue = std::vector<std::shared_ptr<interop::ForgeHandleEntry>>;
+    std::unordered_map<std::thread::id, ReleaseQueue> pendingReleases;
+    // Only a fast-path hint. All registry and queue mutations use handlesMutex.
+    std::atomic<bool> hasReleases{false};
     uint64_t nextHandle = 1;
     thread_local char lastError[2048]{};
     void Require(bool condition, const char* message) { if (!condition) throw std::invalid_argument(message); }
     void Drain()
     {
-        std::vector<std::shared_ptr<interop::ForgeHandleEntry>> released;
+        if (!hasReleases.load(std::memory_order_acquire)) return;
+        ReleaseQueue released;
         {
             std::lock_guard<std::mutex> lock(handlesMutex);
-            for (auto it = handles.begin(); it != handles.end();)
-            {
-                if (it->second->pendingRelease && it->second->thread == std::this_thread::get_id())
-                { released.push_back(it->second); it = handles.erase(it); }
-                else ++it;
-            }
-        } // Destruction must occur outside the registry lock, on the rendering thread.
+            auto it = pendingReleases.find(std::this_thread::get_id());
+            if (it == pendingReleases.end()) return;
+            released.swap(it->second);
+            pendingReleases.erase(it);
+            hasReleases.store(!pendingReleases.empty(), std::memory_order_release);
+        } // Run destructors on the owner thread, outside the registry lock.
     }
     template<class T> uint64_t Put(std::shared_ptr<T> object)
     {
@@ -42,7 +48,7 @@ namespace
     {
         std::lock_guard<std::mutex> lock(handlesMutex);
         auto it = handles.find(id);
-        Require(it != handles.end() && !it->second->pendingRelease, "Forge handle is invalid or released.");
+        Require(it != handles.end(), "Forge handle is invalid or released.");
         Require(it->second->thread == std::this_thread::get_id(), "Forge handles must be used on their creating thread.");
         auto* value = std::get_if<std::shared_ptr<T>>(&it->second->value);
         Require(value != nullptr, "Wrong Forge handle type."); return *value;
@@ -127,7 +133,15 @@ extern "C"
             std::shared_ptr<interop::ForgeHandleEntry> released;
             {
                 std::lock_guard<std::mutex> lock(handlesMutex); auto it = handles.find(id); if (it == handles.end()) return;
-                if (it->second->thread != std::this_thread::get_id()) { it->second->pendingRelease = true; return; }
+                const auto owner = it->second->thread;
+                if (owner != std::this_thread::get_id())
+                {
+                    // Invalidate immediately. Duplicate releases cannot enqueue a second copy.
+                    pendingReleases[owner].push_back(std::move(it->second));
+                    handles.erase(it);
+                    hasReleases.store(true, std::memory_order_release);
+                    return;
+                }
                 released = std::move(it->second); handles.erase(it);
             }
             if (released) Drain();
@@ -386,6 +400,16 @@ extern "C"
     }
     int32_t bfForgeCreateRenderTargetMulti(uint64_t context, uint32_t width, uint32_t height, const uint32_t* colors, uint32_t colorCount, uint32_t depthFormat, uint32_t samples, uint64_t* result)
     { return CreateTarget(context,width,height,colors,colorCount,depthFormat,samples,false,result); }
+    int32_t bfForgeCreateVolumeTarget(uint64_t context, uint32_t width, uint32_t height, uint32_t depth, uint64_t* result)
+    {
+        return Result(result,[&] {
+            Require(depth > 1, "Invalid volume depth.");
+            forge::RenderTargetDescription p{};
+            p.width = width; p.height = height; p.volumeDepth = depth;
+            p.storage = true; p.depthFormat = Format::Undefined; p.colorFormat = Format::R16G16B16A16Sfloat;
+            return Put(std::make_shared<forge::RenderTarget>(Get<forge::RenderContext>(context)->CreateRenderTarget(p)));
+        });
+    }
     int32_t bfForgeCreateStorageTarget(uint64_t context, uint32_t width, uint32_t height, const uint32_t* colors, uint32_t colorCount, uint32_t depthFormat, uint32_t samples, uint64_t* result)
     { return CreateTarget(context,width,height,colors,colorCount,depthFormat,samples,true,result); }
     int32_t bfForgeCreateComputeProgram(uint64_t context, const char* format, const uint8_t* code, uint64_t length, uint32_t outputFormat, uint64_t* result)

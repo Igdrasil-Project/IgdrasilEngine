@@ -128,14 +128,14 @@ namespace bifrost::forge::detail
         PrepareComputeDescriptors(slot,std::count_if(passes.begin(),passes.end(),[](const PassRequest& pass) { return bool(pass.compute); }));
         if (!draws.empty() && (!slot.pool || slot.capacity < draws.size()))
         {
-            if (slot.pool) device.DestroyResource(*slot.pool);
+            if (slot.pool) owner->DestroyRetired(*slot.pool);
             slot.sets.clear(); slot.descriptorTextures.clear(); slot.descriptorDepthTextures.clear(); slot.descriptorIdTextures.clear();
             slot.descriptorParameterTextures.clear(); slot.descriptorParameters.clear();
             slot.descriptorParameterSizes.clear(); slot.descriptorStorage.clear();
             slot.pool = nullptr; slot.capacity = 1;
             while (slot.capacity < draws.size()) slot.capacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.capacity;
-            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,11 * slot.capacity}, {DescriptorType::StorageBuffer,slot.capacity}};
+            p.sizes = {{DescriptorType::UniformBuffer,4 * slot.capacity}, {DescriptorType::CombinedImageSampler,SampledTextureCount * slot.capacity}, {DescriptorType::StorageBuffer,slot.capacity}};
             slot.pool = &device.CreateDescriptorPool(p); slot.sets.reserve(slot.capacity);
         }
         slot.descriptorTextures.resize((std::max)(slot.descriptorTextures.size(), draws.size()));
@@ -153,7 +153,7 @@ namespace bifrost::forge::detail
             p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
             auto& uniform = device.CreateBuffer(p);
             try { auto* mapped = uniform.getMemory().Map(); slot.uniforms.push_back(&uniform); slot.mappedUniforms.push_back(mapped); }
-            catch (...) { device.DestroyResource(uniform); throw; }
+            catch (...) { owner->DestroyRetired(uniform); throw; }
         }
         PipelineBarrierInfo host{}; host.sourceStages = PipelineStage::Host;
         host.destinationStages = PipelineStage::VertexShader | PipelineStage::FragmentShader | PipelineStage::VertexInput;
@@ -173,7 +173,7 @@ namespace bifrost::forge::detail
                 auto& parameters = PrepareParameters(slot.parameters,i,draws[i].parameters);
                 auto idSample = draws[i].idTexture ? draws[i].idTexture : draws[i].material->fallback;
                 bool changed = slot.descriptorStorage[i].owner_before(draws[i].storage) || draws[i].storage.owner_before(slot.descriptorStorage[i]) || slot.descriptorIdTextures[i].lock() != idSample || slot.descriptorTextures[i].lock() != draws[i].texture || slot.descriptorDepthTextures[i].lock() != depthSample || slot.descriptorParameters[i] != &parameters || slot.descriptorParameterSizes[i] != parameters.getProperties().size;
-                for (uint32_t t = 0; t < 8; ++t)
+                for (uint32_t t = 0; t < NamedTextureCount; ++t)
                     changed = changed || slot.descriptorParameterTextures[i][t].lock() != (draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback);
                 if (changed)
                 {
@@ -189,10 +189,10 @@ namespace bifrost::forge::detail
                     auto* storage = draws[i].storage ? draws[i].storage.get() : owner->defaultStorage;
                     DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
                     std::vector<DescriptorWrite> writes{uniform,color,depth,values,identity,ids,cameraBinding,dataBuffer};
-                    for (uint32_t t = 0; t < 8; ++t)
+                    for (uint32_t t = 0; t < NamedTextureCount; ++t)
                     {
                         auto texture = draws[i].textureParameters[t] ? draws[i].textureParameters[t] : draws[i].material->fallback;
-                        DescriptorWrite write{}; write.binding = 4+t; write.images = {{texture->sampler,texture->view,ReadLayout(*texture)}}; writes.push_back(write);
+                        DescriptorWrite write{}; write.binding = TextureBinding(t); write.images = {{texture->sampler,texture->view,ReadLayout(*texture)}}; writes.push_back(write);
                         slot.descriptorParameterTextures[i][t] = texture;
                     }
                     slot.sets[i]->Update(writes); slot.descriptorTextures[i] = draws[i].texture; slot.descriptorDepthTextures[i] = depthSample;

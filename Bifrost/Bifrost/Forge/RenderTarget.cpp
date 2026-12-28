@@ -17,8 +17,8 @@ namespace bifrost::forge::detail
     {
         try
         {
-            if (depthAttachment) owner->device->DestroyResource(*depthAttachment);
-            if (depthResolve) owner->device->DestroyResource(*depthResolve);
+            if (depthAttachment) owner->DestroyRetired(*depthAttachment);
+            if (depthResolve) owner->DestroyRetired(*depthResolve);
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
     }
@@ -49,6 +49,8 @@ namespace bifrost::forge
         for (auto format : formats)
             if (format != Format::R8G8B8A8Unorm && format != Format::R8G8B8A8Srgb && format != Format::R16G16B16A16Sfloat && format != Format::R32G32B32A32Sfloat && !detail::IsUnsignedColor(format))
                 throw std::invalid_argument("Unsupported Forge color attachment format.");
+        if (!description.volumeDepth || (description.volumeDepth > 1 && (!description.storage || formats.size() != 1 || description.depthFormat != Format::Undefined)))
+            throw std::invalid_argument("3D targets require a single storage color and no depth attachment.");
         if (description.storage && (description.samples != 1 || formats.empty()))
             throw std::invalid_argument("Storage targets require single-sample color attachments.");
         if (description.storage) for (auto format : formats)
@@ -63,13 +65,19 @@ namespace bifrost::forge
             texture->width = description.width; texture->height = description.height; texture->renderAttachment = true;
             texture->aspect = depth ? ImageAspect::Depth : ImageAspect::Color;
             texture->srgb = format == Format::R8G8B8A8Srgb;
-            ImageProperties image{}; image.format = format; image.extent = {description.width, description.height, 1};
+            ImageProperties image{}; image.format = format; image.extent = {description.width, description.height, description.volumeDepth};
             image.samples = samples;
             image.usage = depth ? ImageUsageFlags::DepthStencilAttachment : ImageUsageFlags::ColorAttachment;
             if (samples == 1) image.usage = image.usage | ImageUsageFlags::Sampled | (depth ? ImageUsageFlags::None : ImageUsageFlags::TransferSrc);
             if (!depth && description.storage) image.usage = image.usage | ImageUsageFlags::Storage;
+            if (description.volumeDepth > 1)
+            {
+                image.type = ImageType::Image3D;
+                image.usage = ImageUsageFlags::Storage | ImageUsageFlags::Sampled;
+            }
             texture->image = &_state->device->CreateImage(image);
             ImageViewProperties view{}; view.image = texture->image; view.subresource.aspects = texture->aspect;
+            if (description.volumeDepth > 1) view.type = ImageViewType::Image3D;
             texture->view = &_state->device->CreateImageView(view);
             SamplerProperties sampler{}; sampler.maxLod = 0;
             if (detail::IsUnsignedColor(format)) sampler.minFilter = sampler.magFilter = sampler.mipmapFilter = Filter::Nearest;
@@ -118,9 +126,9 @@ namespace bifrost::forge
         Buffer* buffer = nullptr; CommandPool* pool = nullptr; Fence* fence = nullptr;
         const auto cleanup = [&]
         {
-            if (pool) { device.DestroyResource(*pool); pool = nullptr; }
-            if (fence) { device.DestroyResource(*fence); fence = nullptr; }
-            if (buffer) { device.DestroyResource(*buffer); buffer = nullptr; }
+            if (pool) { _state->owner->DestroyRetired(*pool); pool = nullptr; }
+            if (fence) { _state->owner->DestroyRetired(*fence); fence = nullptr; }
+            if (buffer) { _state->owner->DestroyRetired(*buffer); buffer = nullptr; }
         };
         try
         {

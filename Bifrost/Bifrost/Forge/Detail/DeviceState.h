@@ -4,7 +4,7 @@
 #include <map>
 #include <vector>
 #include "MaterialProgramKey.h"
-namespace bifrost { class DescriptorSetLayout; class PipelineLayout; class Buffer; class CommandBuffer; }
+namespace bifrost { class DeviceResource; class DescriptorSetLayout; class PipelineLayout; class Buffer; class CommandBuffer; }
 namespace bifrost::forge::detail
 {
     struct MaterialProgramState; struct TextureState;
@@ -30,6 +30,9 @@ namespace bifrost::forge::detail
         void EnsureParameterDefaults();
         Buffer& AcquireMeshBuffer(size_t bytes);
         void RecycleMeshBuffer(Buffer& buffer);
+        // Only for Forge-owned objects after their last pinned snapshot is gone,
+        // a completed slot's private allocations, or a finished transfer.
+        void DestroyRetired(DeviceResource& resource);
         ~DeviceState();
         void RequireDevice() const;
         void EnsureLayouts();

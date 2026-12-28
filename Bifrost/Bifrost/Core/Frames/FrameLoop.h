@@ -41,6 +41,8 @@ namespace bifrost
         void WaitIdle();
         /// Nonblocking status check; no fence reuse/reset is performed.
         bool IsSlotComplete(uint32_t slot) const;
+        /// Last submission of this slot if its fence has completed, otherwise zero.
+        uint64_t CompletedSerial(uint32_t slot) const;
         void Release();
     };
 }

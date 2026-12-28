@@ -92,7 +92,7 @@ namespace bifrost
         auto& slot = _slots[_slot];
         if (slot.submitted)
         {
-            slot.completed->Wait();
+            if (!slot.completed->Wait()) return {FrameStatus::Retry};
             // This fence is about to be reused for a different submission. Completed
             // images must not retain it and accidentally wait for that future work.
             for (auto& fence : _imageFences)
@@ -137,6 +137,7 @@ namespace bifrost
             // Reset only once work is ready to submit: timeout/out-of-date must leave a reusable frame fence.
             slot.completed->Reset();
             _swapChain.getProperties().graphicsQueue->Submit(submit, slot.completed);
+            slot.submittedSerial = _active.serial;
             slot.submitted = true; _imageFences[image] = slot.completed;
             const auto status = _swapChain.Present(*_swapChain.getProperties().presentQueue, image, *_finished[image]);
             _presented[image] = true;
@@ -152,6 +153,10 @@ namespace bifrost
         if (_released) throw std::logic_error("Frame loop is released.");
         const auto& resource = _slots.at(slot);
         return !resource.submitted || resource.completed->IsSignaled();
+    }
+    uint64_t FrameLoop::CompletedSerial(uint32_t slot) const
+    {
+        return IsSlotComplete(slot) ? _slots.at(slot).submittedSerial : 0;
     }
     FrameStatus FrameLoop::EndFrame(const FrameContext& frame)
     {

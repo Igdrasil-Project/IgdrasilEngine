@@ -96,7 +96,7 @@ Layout compute отличается от графического layout Forge:
 | set 0, binding 1 | Sampler2D RuneColor |
 | set 0, binding 2 | Sampler2D RuneDepth |
 | set 0, binding 3 | Uniform buffer числовых Properties |
-| set 0, bindings 4–11 | До 8 Texture2D Properties |
+| set 0, bindings 4–11 и 17–24 | До 16 именованных текстур |
 | set 0, binding 13 | Sampler2D<uint4> RuneIds для InputIds |
 | set 0, binding 14 | Автоматические матрицы камеры и размеры |
 

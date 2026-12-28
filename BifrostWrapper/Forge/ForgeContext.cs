@@ -150,6 +150,17 @@ public sealed partial class ForgeContext : ForgeObject
         return new ForgeRenderTarget(target, this, options with { ColorFormats = Array.AsReadOnly(colors), ColorNames = Array.AsReadOnly(options.ColorNames.ToArray()) });
     }
 
+    internal ForgeRenderTarget CreateVolumeTarget(ForgeRenderTargetOptions options, uint depth)
+    {
+        CheckUsable();
+        options.Validate();
+        if (!options.Storage || options.GetColorFormats() is not [ForgeRenderTargetColorFormat.Rgba16Float] ||
+            options.DepthFormat != ForgeRenderTargetDepthFormat.None)
+            throw new ArgumentException("Expected a single RGBA16F storage attachment without depth.");
+        ForgeNative.Check(ForgeNative.CreateVolumeTarget(Handle, options.Width, options.Height, depth, out var target));
+        return new ForgeRenderTarget(target, this, options);
+    }
+
     /// <summary>Compiles every pass and creates an automatically scheduled render pipeline. Targets are allocated on its first Execute.</summary>
     /// <param name="definition">Rune or precompiled shader, including declared targets and pass bindings.</param>
     /// <param name="compiler">Compiler registry; precompiled definitions do not require Slang.</param>

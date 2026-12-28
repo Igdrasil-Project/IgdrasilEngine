@@ -293,8 +293,8 @@ MSBuild-компиляции GLSL. Исходник также показыва�
 `float3` (location 0), uv `float2` (1), normal `float3` (2); set 0/binding 0 —
 vertex uniform с column-major `model`, `view`, `projection`, `tint`; binding 1 —
 fragment combined sampler (`Sampler2D` в Slang). Исходники должны соблюдать этот
-контракт. Rune `Properties` добавляют числовой uniform buffer binding 3 и до восьми
-именованных текстур bindings 4–11; см. [параметры материалов](./material-properties/).
+контракт. Rune `Properties` добавляют числовой uniform buffer binding 3 и до шестнадцати
+именованных текстур bindings 4–11 и 17–24; см. [параметры материалов](./material-properties/).
 Существующие цвет и текстура задаются через `SetBaseColor` и `SetTexture`.
 Отражение и автоматическая проверка произвольного shader layout
 не выполняются. Пример нормалей рассчитан на вращение без неравномерного масштаба.

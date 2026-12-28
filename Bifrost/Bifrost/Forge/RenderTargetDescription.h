@@ -13,5 +13,6 @@ namespace bifrost::forge
         std::vector<Format> colorFormats;
         uint32_t samples = 1;
         bool storage = false;
+        uint32_t volumeDepth = 1;
     };
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "TextureSlots.h"
 #include "DrawRequest.h"
 #include "PassRequest.h"
 #include "GpuCaptureSlot.h"
@@ -29,7 +30,7 @@ namespace bifrost::forge::detail
         // allocation addresses for descriptors that still contain the same image.
         std::vector<std::weak_ptr<TextureState>> descriptorTextures;
         std::vector<std::weak_ptr<TextureState>> descriptorDepthTextures, descriptorIdTextures;
-        std::vector<std::array<std::weak_ptr<TextureState>,8>> descriptorParameterTextures;
+        std::vector<std::array<std::weak_ptr<TextureState>,NamedTextureCount>> descriptorParameterTextures;
         std::vector<Buffer*> descriptorParameters;
         std::vector<size_t> descriptorParameterSizes;
         std::vector<std::weak_ptr<Buffer>> descriptorStorage;
@@ -38,6 +39,7 @@ namespace bifrost::forge::detail
         bool depthInitialized = false;
         bool depthContentValid = false, stencilContentValid = false;
         // Pins every snapshot referenced by the preceding GPU submission of this slot.
+        uint64_t retainedSerial = 0;
         std::vector<DrawRequest> retained;
         std::vector<PassRequest> retainedPasses;
     };

@@ -9,7 +9,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\IgdrasilLogging\IgdrasilLogging.csproj" />
-      <ProjectReference Include="..\IgdrasilMath\IgdrasilMath.csproj" />
+      <ProjectReference Include="..\IgdrasilCore\IgdrasilCore.csproj" />
     </ItemGroup>
 
 </Project>

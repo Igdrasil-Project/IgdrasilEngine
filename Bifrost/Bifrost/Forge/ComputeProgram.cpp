@@ -15,8 +15,8 @@ namespace bifrost::forge::detail
     {
         try
         {
-            if (pipeline) owner->device->DestroyResource(*pipeline);
-            if (shader) owner->device->DestroyResource(*shader);
+            if (pipeline) owner->DestroyRetired(*pipeline);
+            if (shader) owner->DestroyRetired(*shader);
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
     }
@@ -71,7 +71,7 @@ namespace bifrost::forge
     }
     void ComputeProgram::SetTextureParameter(uint32_t index, const Texture* texture)
     {
-        if (!_state || index >= 8) throw std::invalid_argument("Invalid texture parameter index.");
+        if (!_state || index >= detail::NamedTextureCount) throw std::invalid_argument("Invalid texture parameter index.");
         if (texture && (!texture->_state || texture->_state->owner != _state->owner || texture->_state->aspect != ImageAspect::Color))
             throw std::invalid_argument("Texture parameter requires a color texture from the same context.");
         if (texture && texture->_state->external && !texture->_state->externalPublished) throw std::logic_error("External texture is not published.");

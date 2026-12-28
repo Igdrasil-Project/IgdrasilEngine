@@ -1,4 +1,6 @@
 #include "DeviceState.h"
+#include "../../Vulkan/Resources/WaitForResourceIdle.h"
+#include "TextureSlots.h"
 #include "FrameUniforms.h"
 #include "../../Core/Buffers/Buffer.h"
 #include "../../Core/Commands/CommandPool.h"
@@ -8,6 +10,14 @@
 #include <cstring>
 namespace bifrost::forge::detail
 {
+    void DeviceState::DestroyRetired(DeviceResource& resource)
+    {
+        const auto previous = vulkan::retiringDevice;
+        vulkan::retiringDevice = device;
+        try { device->DestroyResource(resource); }
+        catch (...) { vulkan::retiringDevice = previous; throw; }
+        vulkan::retiringDevice = previous;
+    }
     DeviceState::~DeviceState() { try { if (backend) backend->Shutdown(); } catch (const std::exception& e) { BF_LOG_ERROR(e.what()); } }
     void DeviceState::RequireDevice() const
     { if (!device || !graphics) throw std::logic_error("Create a Forge window before creating render resources."); }
@@ -19,7 +29,7 @@ namespace bifrost::forge::detail
             p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
             auto& buffer = device->CreateBuffer(p);
             try { auto& memory = buffer.getMemory(); std::memset(memory.Map(),0,16); memory.Flush(0,16); memory.Unmap(); }
-            catch (...) { device->DestroyResource(buffer); throw; }
+            catch (...) { DestroyRetired(buffer); throw; }
             return &buffer;
         };
         if (!defaultParameters) defaultParameters = zeroBuffer(BufferUsage::Uniform);
@@ -42,7 +52,7 @@ namespace bifrost::forge::detail
                 {1, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Vertex | ShaderStageFlags::Fragment},
                 {2, DescriptorType::CombinedImageSampler, 1, ShaderStageFlags::Vertex | ShaderStageFlags::Fragment}};
             p.bindings.push_back({3,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
-            for (uint32_t i = 4; i < 12; ++i) p.bindings.push_back({i,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
+            for (uint32_t i = 0; i < NamedTextureCount; ++i) p.bindings.push_back({TextureBinding(i),DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({12,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({13,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
             p.bindings.push_back({14,DescriptorType::UniformBuffer,1,ShaderStageFlags::Vertex | ShaderStageFlags::Fragment});
@@ -62,7 +72,7 @@ namespace bifrost::forge::detail
                 {1,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute},
                 {2,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute}};
             p.bindings.push_back({3,DescriptorType::UniformBuffer,1,ShaderStageFlags::Compute});
-            for (uint32_t i = 4; i < 12; ++i) p.bindings.push_back({i,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
+            for (uint32_t i = 0; i < NamedTextureCount; ++i) p.bindings.push_back({TextureBinding(i),DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
             p.bindings.push_back({13,DescriptorType::CombinedImageSampler,1,ShaderStageFlags::Compute});
             p.bindings.push_back({14,DescriptorType::UniformBuffer,1,ShaderStageFlags::Compute});
             p.bindings.push_back({15,DescriptorType::StorageBuffer,1,ShaderStageFlags::Compute});
@@ -88,8 +98,16 @@ namespace bifrost::forge::detail
     {
         // MeshState is retained by every submitted frame until its slot fence has
         // completed. Its last release therefore makes this allocation reusable.
+        // Keep at most eight larger streaming buffers (at most 2 MiB).
+        if (buffer.getProperties().size > 64 * 1024)
+        {
+            unsigned large = 0;
+            for (auto* pooled : meshBuffers)
+                if (pooled->getProperties().size > 64 * 1024 && ++large == 8)
+                    return DestroyRetired(buffer);
+        }
         if (meshBuffers.size() < 512) meshBuffers.push_back(&buffer);
-        else device->DestroyResource(buffer);
+        else DestroyRetired(buffer);
     }
     void DeviceState::Upload(const void* bytes, size_t size, const std::function<void(CommandBuffer&, Buffer&)>& record)
     {
@@ -97,9 +115,9 @@ namespace bifrost::forge::detail
         Buffer* staging = nullptr; CommandPool* pool = nullptr; Fence* fence = nullptr;
         auto cleanup = [&]
         {
-            if (pool) { device->DestroyResource(*pool); pool = nullptr; }
-            if (fence) { device->DestroyResource(*fence); fence = nullptr; }
-            if (staging) { device->DestroyResource(*staging); staging = nullptr; }
+            if (pool) { DestroyRetired(*pool); pool = nullptr; }
+            if (fence) { DestroyRetired(*fence); fence = nullptr; }
+            if (staging) { DestroyRetired(*staging); staging = nullptr; }
         };
         try
         {

@@ -85,15 +85,19 @@ void CompletedImagesDoNotWaitForReusedFrameFences(bool waitIdle)
     auto& frames = swap.CreateFrameLoop();
     auto frame = frames.BeginFrame(); frames.EndFrame(frame.frame); // slot 0 / image 0
     frame = frames.BeginFrame(); frames.EndFrame(frame.frame);     // slot 1 / image 1
+    Check(frames.CompletedSerial(0) == 0 && frames.CompletedSerial(1) == 0, "In-flight submission retired early.");
     queue.CompleteSubmission(0);
+    Check(frames.CompletedSerial(0) == 1 && frames.CompletedSerial(1) == 0, "Completion crossed slot boundaries.");
     if (waitIdle) { queue.CompleteSubmission(1); frames.WaitIdle(); }
     frame = frames.BeginFrame(); frames.EndFrame(frame.frame);     // slot 0 / image 2, reuses fence 0
     queue.CompleteSubmission(1);
+    Check(frames.CompletedSerial(0) == 0, "Reused fence reported previous serial.");
     Check(!queue.IsSubmissionComplete(2),"Test must leave image 2 in flight.");
     frame = frames.BeginFrame();                                  // image 0 is free; image 2 is unrelated
     Check(frame.status == FrameStatus::Ready && frame.frame.imageIndex == 0,"Completed image inherited an unrelated in-flight fence.");
     frames.EndFrame(frame.frame);
     queue.CompleteSubmission(2); queue.CompleteSubmission(3);
+    Check(frames.CompletedSerial(0) == 3 && frames.CompletedSerial(1) == 4, "Submission serial lost on reuse.");
     frames.WaitIdle();
 }
 

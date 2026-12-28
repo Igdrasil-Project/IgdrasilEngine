@@ -8,6 +8,8 @@ namespace IgdrasilEngine.Engine.Runtime.Task.Queues;
 /// </summary>
 internal class RenderTaskQueue : IDisposable
 {
+    private readonly Action<ITask, bool> _setTaskWaiting;
+
     /// <summary>
     /// Внутренняя очередь задач для однопоточного режима
     /// </summary>
@@ -57,11 +59,13 @@ internal class RenderTaskQueue : IDisposable
     /// <summary>
     /// Создает очередь задач рендеринга
     /// </summary>
+    /// <param name="setTaskWaiting">Обновляет состояние ожидания задачи у владельца очереди.</param>
     /// <param name="loggerFactory">Функция получения логгера по имени.</param>
     /// <param name="multiThreaded">Флаг, указывающий, будет ли очередь работать в многопоточном режиме</param>
     /// <param name="maxThreads">Максимальное количество потоков для многопоточного режима</param>
-    public RenderTaskQueue(Func<string, ILogger>? loggerFactory, bool multiThreaded, int maxThreads = 1)
+    public RenderTaskQueue(Action<ITask, bool> setTaskWaiting, Func<string, ILogger>? loggerFactory, bool multiThreaded, int maxThreads = 1)
     {
+        _setTaskWaiting = setTaskWaiting;
         _logger = loggerFactory?.Invoke("TaskQueue-Render");
         _isMultiThreaded = multiThreaded;
         
@@ -133,12 +137,12 @@ internal class RenderTaskQueue : IDisposable
                 }
                 if (wrapper.Task.CanExecute())
                 {
-                    TaskManager.SetTaskWaiting(wrapper.Task, false);
+                    _setTaskWaiting(wrapper.Task, false);
                     ExecuteTaskOnCurrentThread(wrapper);
                 }
                 else
                 {
-                    TaskManager.SetTaskWaiting(wrapper.Task, true);
+                    _setTaskWaiting(wrapper.Task, true);
                     _skippedTasks.Add(wrapper);
                 }
             }
@@ -232,13 +236,13 @@ internal class RenderTaskQueue : IDisposable
             if (!task.CanExecute())
             {
                 // Re-enqueue if not expired
-                if (!task.IsExpired()) { TaskManager.SetTaskWaiting(task, true); Enqueue(task, wrapper.OnComplete); }
+                if (!task.IsExpired()) { _setTaskWaiting(task, true); Enqueue(task, wrapper.OnComplete); }
                 else wrapper.Task.OnCancel();
                 return;
             }
             
             // Execute
-            TaskManager.SetTaskWaiting(task, false);
+            _setTaskWaiting(task, false);
             task.Execute();
             
             // Call completion callback

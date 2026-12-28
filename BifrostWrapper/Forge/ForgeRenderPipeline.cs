@@ -9,6 +9,21 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     private readonly Dictionary<string,ForgeMaterial> _materials = new(StringComparer.Ordinal);
     private readonly Dictionary<string,ForgeComputeProgram> _computePrograms = new(StringComparer.Ordinal);
     private HashSet<ForgeRenderTarget> _ownedTargets = [];
+    private readonly Dictionary<string,uint> _volumeDepths = new(StringComparer.Ordinal);
+
+    /// <summary>Configure a compute-only RGBA16F target before first execution. Use 3D image bindings in its writer and readers.</summary>
+    public void SetVolumeDepth(string name, uint depth)
+    {
+        Check();
+        if (_targets.Count != 0) throw new InvalidOperationException("Set volume depth before first execution.");
+        if (depth < 2) throw new ArgumentOutOfRangeException(nameof(depth));
+        if (!Plan.RenderTargets.Any(t => t.Name == name && !t.External) ||
+            !Plan.Passes.Any(p => p.Execution?.Target == name && p.Execution.Draw == ShaderPassDrawMode.Compute) ||
+            Plan.Passes.Any(p => p.Execution?.Target == name && p.Execution.Draw != ShaderPassDrawMode.Compute))
+            throw new ArgumentException("Expected an internal target with compute-only writers.", nameof(name));
+        _volumeDepths[name] = depth;
+    }
+
     private Dictionary<string,ForgeRenderTarget> _targets = new(StringComparer.Ordinal);
     private Dictionary<(string,uint),ForgeTexture> _colors = [];
     private Dictionary<string,ForgeTexture> _depths = new(StringComparer.Ordinal);
@@ -176,7 +191,10 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         {
             foreach (var target in Plan.RenderTargets)
             {
-                var resource = target.External ? bindings![target.Name] : _context.CreateRenderTarget(options[target.Name]);
+                var resource = target.External ? bindings![target.Name] :
+                    _volumeDepths.TryGetValue(target.Name, out var slices)
+                        ? _context.CreateVolumeTarget(options[target.Name], slices)
+                        : _context.CreateRenderTarget(options[target.Name]);
                 replacements.Add(target.Name,resource); if (!target.External) owned.Add(resource);
             }
             foreach (var pass in Plan.Passes)

@@ -1,4 +1,5 @@
 #pragma once
+#include "TextureSlots.h"
 #include <array>
 #include <vector>
 #include "../RenderView.h"
@@ -25,7 +26,7 @@ namespace bifrost::forge::detail
         std::shared_ptr<Buffer> storage;
         std::shared_ptr<Buffer> work;
         uint64_t indirectOffset = UINT64_MAX;
-        std::array<std::shared_ptr<TextureState>,8> textureParameters{};
+        std::array<std::shared_ptr<TextureState>,NamedTextureCount> textureParameters{};
         std::string gpuName;
         std::vector<GpuPassSection> gpuSections;
         std::shared_ptr<const SceneLightingData> lighting;

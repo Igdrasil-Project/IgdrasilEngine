@@ -18,9 +18,9 @@ namespace bifrost::forge::detail
     {
         try
         {
-            if (sampler) owner->device->DestroyResource(*sampler);
-            if (view && !samplingSource) owner->device->DestroyResource(*view);
-            if (image && !external && !samplingSource) owner->device->DestroyResource(*image);
+            if (sampler) owner->DestroyRetired(*sampler);
+            if (view && !samplingSource) owner->DestroyRetired(*view);
+            if (image && !external && !samplingSource) owner->DestroyRetired(*image);
             external.reset();
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }

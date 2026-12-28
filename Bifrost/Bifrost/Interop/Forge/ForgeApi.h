@@ -130,6 +130,7 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPassAttachments(uint64_t frame, u
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeBeginPass(uint64_t frame, uint64_t target, const BFForgePassOptions* options);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeEndPass(uint64_t frame);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeSetDepthTexture(uint64_t material, uint64_t texture);
+BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateVolumeTarget(uint64_t context, uint32_t width, uint32_t height, uint32_t depth, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateStorageTarget(uint64_t context, uint32_t width, uint32_t height, const uint32_t* colors, uint32_t colorCount, uint32_t depthFormat, uint32_t samples, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCreateComputeProgram(uint64_t context, const char* format, const uint8_t* code, uint64_t length, uint32_t outputFormat, uint64_t* result);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDispatch(uint64_t frame, uint64_t program, uint64_t target, uint32_t x, uint32_t y, uint32_t z, uint32_t colorIndex, uint64_t inputColor, uint64_t inputDepth);

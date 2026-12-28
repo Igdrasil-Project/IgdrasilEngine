@@ -156,8 +156,10 @@ namespace bifrost::forge
         try
         {
             state->Record(_view, _draws, _passes, _lighting);
-            state->slots.at(state->current.slot).retained = std::move(_draws);
-            state->slots.at(state->current.slot).retainedPasses = _passes;
+            auto& slot = state->slots.at(state->current.slot);
+            slot.retainedSerial = state->current.serial;
+            slot.retained = std::move(_draws);
+            slot.retainedPasses = _passes;
             const auto status = state->loop->EndFrame(state->current);
             state->CommitGpuCapture();
             state->CommitPasses(_passes);

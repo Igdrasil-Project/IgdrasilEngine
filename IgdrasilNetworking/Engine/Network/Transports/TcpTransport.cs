@@ -7,51 +7,77 @@ public class TcpTransport : ITransport
 {
     public static int BufferSize { get; set; } = 1024;
 
-    private bool _running;
-    private TcpClient? _client;
+    private readonly object _gate = new();
+    private volatile TcpClient? _client;
     private TcpListener? _listener;
-    private byte[] buffer = new byte[BufferSize];
-
 
     public void StartServer(int port)
     {
-        if (_client != null) return;
-        _listener = new TcpListener(IPAddress.Any, port);
-        _listener.Start();
-        _running = true;
+        lock (_gate)
+        {
+            if (_client != null || _listener != null) return;
+            var listener = new TcpListener(IPAddress.Any, port);
+            listener.Start();
+            _listener = listener;
+            new Thread(() => ReceiveClients(listener)).Start();
+        }
+    }
+
+    private void ReceiveClients(TcpListener listener)
+    {
+        var buffer = new byte[BufferSize];
         List<TcpClient> clients = [];
-        new Thread(() => {
-            while (_running)
+        try
+        {
+            while (true)
             {
-                if (_listener.Pending())
-                    clients.Add(_listener.AcceptTcpClient());
+                lock (_gate)
+                {
+                    if (_listener != listener) return;
+                    if (listener.Pending())
+                        clients.Add(listener.AcceptTcpClient());
+                }
                 foreach (var client in clients)
-                    ReceiveMessage(client, ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString());
+                    ReceiveMessage(client, ((IPEndPoint)client.Client.RemoteEndPoint!).Address.ToString(), buffer);
             }
-        }).Start();
+        }
+        finally
+        {
+            foreach (var client in clients) client.Dispose();
+        }
     }
 
     public void StartClient(string address, int port)
     {
-        if (_listener != null) return;
-        _client = new TcpClient(address, port);
-        _running = true;
-        new Thread(() => {
-            while (_running)
-                ReceiveMessage(_client, address);
-        }).Start();
+        lock (_gate)
+        {
+            if (_listener != null || _client != null) return;
+            var client = new TcpClient(address, port);
+            _client = client;
+            new Thread(() =>
+            {
+                // Only this receiver disposes its socket. A restart publishes a different client.
+                using (client)
+                {
+                    var buffer = new byte[BufferSize];
+                    while (_client == client)
+                        ReceiveMessage(client, address, buffer);
+                }
+            }).Start();
+        }
     }
 
     public void Stop()
     {
-        _running = false;
-        _client?.Close();
-        _client = null;
-        _listener?.Stop();
-        _listener = null;
+        lock (_gate)
+        {
+            _client = null;
+            _listener?.Stop();
+            _listener = null;
+        }
     }
 
-    private void ReceiveMessage(TcpClient client, string address)
+    private void ReceiveMessage(TcpClient client, string address, byte[] buffer)
     {
         var stream = client.GetStream();
         if (!stream.DataAvailable) return;
@@ -65,9 +91,9 @@ public class TcpTransport : ITransport
     }
     public bool Send(byte[] data)
     {
-        if (_client != null)
+        if (_client is { } client)
         {
-            Send(_client, data);
+            Send(client, data);
             return true;
         }
         if (_listener != null)
@@ -87,14 +113,5 @@ public class TcpTransport : ITransport
 
     public event Action<string, byte[], Action<byte[]>>? OnDataReceived;
 
-    public void Dispose()
-    {
-        _running = false;
-        _client?.Close();
-        _client?.Dispose();
-        _client = null;
-        _listener?.Stop();
-        _listener?.Dispose();
-        _listener = null;
-    }
+    public void Dispose() => Stop();
 }

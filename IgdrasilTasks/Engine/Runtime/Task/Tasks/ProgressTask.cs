@@ -1,5 +1,3 @@
-using IgdrasilEngine.Engine.Mathematics;
-
 namespace IgdrasilEngine.Engine.Runtime.Task.Tasks;
 
 /// <summary>
@@ -61,7 +59,7 @@ public abstract class ProgressTask : IProgressReportingTask
     /// <param name="progress">Прогресс выполнения задачи (от 0 до 1)</param>
     protected void SetProgress(float progress)
     {
-        _progress = progress.Clamp(0f, 1f);
+        _progress = Math.Clamp(progress, 0f, 1f);
         ProgressChanged?.Invoke(_progress);
         TaskManager.ChangeTaskProgress(this);
     }
@@ -164,7 +162,7 @@ public abstract class ProgressTask<T> : IProgressReportingTask, ITask<T>
     /// <param name="progress">Прогресс выполнения задачи (от 0 до 1)</param>
     protected void SetProgress(float progress)
     {
-        _progress = progress.Clamp(0f, 1f);
+        _progress = Math.Clamp(progress, 0f, 1f);
         ProgressChanged?.Invoke(_progress);
         TaskManager.ChangeTaskProgress(this);
     }

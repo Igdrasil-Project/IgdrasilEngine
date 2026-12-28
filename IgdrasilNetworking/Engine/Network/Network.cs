@@ -5,7 +5,17 @@ namespace IgdrasilEngine.Engine.Network;
 
 public static class Network
 {
-    internal static ILogger Logger { get; } = Igdrasil.GetLogger("Network");
+    private static volatile ILogger _logger = LoggerFactory.CreateLogger("Network", new LoggingContext(Console.Out));
+    internal static ILogger Logger => _logger;
+
+    /// <summary>Sets the logger used by network transports. Defaults to console output.</summary>
+    /// <param name="logger">The application-owned logger for network messages.</param>
+    public static void Initialize(ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        _logger = logger;
+    }
+
     public static bool IsServer { get; private set; }
     public static bool IsStarted { get; private set; }
     public static int Port { get; private set; }

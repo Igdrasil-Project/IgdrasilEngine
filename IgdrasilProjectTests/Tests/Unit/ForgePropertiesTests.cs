@@ -67,7 +67,7 @@ public class ForgePropertiesTests
             Assert.That(loaded.Properties,Is.EqualTo(compiled.Properties));
             Assert.That(loaded.Bindings,Is.EqualTo(compiled.Bindings));
             using var defaults = new ForgeParameters(loaded.Properties);
-            Assert.That(defaults.Layout.ByteSize,Is.EqualTo(256));
+            Assert.That(defaults.Layout.ByteSize,Is.EqualTo(176));
         }
         finally { Directory.Delete(directory,true); }
     }
@@ -77,7 +77,8 @@ public class ForgePropertiesTests
         var shader = RuneShaderDefinition.Parse(ForgePropertiesScenario.Source);
         Assert.That(RuneShaderDefinition.Parse(shader.ToEditable(shader.Name!)),Is.EqualTo(shader));
         using var parameters = new ForgeParameters(shader.Properties);
-        Assert.That(parameters.Layout.ByteSize,Is.EqualTo(16 * (7+2+3+4)));
+        // Packed numeric layout uses eleven float4 rows, including both M2 rows in one slot.
+        Assert.That(parameters.Layout.ByteSize,Is.EqualTo(16 * 11));
         Assert.That(parameters.Layout.TextureCount,Is.EqualTo(2));
         parameters.SetFloat("Gain",.7f); parameters.SetInt("Mode",-4); parameters.SetUInt("Count",17); parameters.SetBool("Enabled",false);
         parameters.SetVector("Pair",new FVector2(1,2)); parameters.SetVector("Triple",new FVector3(1,2,3)); parameters.SetVector("Tint",new FVector4(1,2,3,4));
@@ -96,7 +97,7 @@ public class ForgePropertiesTests
         var code = new RuneSemanticToSlangLowerer().Lower(request.WithStage(stage)).Stage.Code!;
         Assert.That(code,Does.Contain("vk::binding(3, 0)"));
         Assert.That(code,Does.Contain("Sampler2D Albedo")); Assert.That(code,Does.Contain("vk::binding(5, 0)"));
-        Assert.That(code,Does.Contain("float2x2(_RunePropertyData[4].xy,_RunePropertyData[5].xy)"));
+        Assert.That(code,Does.Contain("float2x2(_RunePropertyData[8].xy, _RunePropertyData[8].zw)"));
         Assert.That(code,Does.Contain("#define uGain Gain"));
         Assert.That(code,Does.Not.Contain("static const float Gain"));
         Assert.That(code,Does.Not.Contain("static const float4 Tint"));
@@ -131,7 +132,10 @@ public class ForgePropertiesTests
     public void DuplicateNamesAndPortableLimitsAreValidated()
     {
         Assert.Throws<ArgumentException>((Action)(() => new ForgeParameterLayout([new(ShaderPropertyType.Float,"Value","0"),new(ShaderPropertyType.Float,"Value","0")])));
-        Assert.Throws<ArgumentException>((Action)(() => new ForgeParameterLayout(Enumerable.Range(0,9).Select(i => new ShaderPropertyDefinition(ShaderPropertyType.Texture2D,"Tex"+i,"white")))));
+        var textures = Enumerable.Range(0, 17)
+            .Select(i => new ShaderPropertyDefinition(ShaderPropertyType.Texture2D, "Tex" + i, "white")).ToArray();
+        Assert.That(new ForgeParameterLayout(textures.Take(16)).TextureCount, Is.EqualTo(16));
+        Assert.Throws<ArgumentException>((Action)(() => new ForgeParameterLayout(textures)));
         Assert.Throws<ArgumentException>((Action)(() => new ForgeParameterLayout(Enumerable.Range(0,257).Select(i => new ShaderPropertyDefinition(ShaderPropertyType.Matrix4x4,"Mat"+i,"Identity")))));
         Assert.That(new ForgeParameterLayout(Enumerable.Range(0,256).Select(i => new ShaderPropertyDefinition(ShaderPropertyType.Matrix4x4,"Mat"+i,"Identity"))).ByteSize,Is.EqualTo(16384));
     }

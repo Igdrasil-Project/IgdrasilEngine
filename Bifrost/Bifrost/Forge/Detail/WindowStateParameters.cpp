@@ -14,7 +14,7 @@ namespace bifrost::forge::detail
         auto*& buffer = buffers[index];
         if (!buffer || buffer->getProperties().size < size)
         {
-            if (buffer) owner->device->DestroyResource(*buffer);
+            if (buffer) owner->DestroyRetired(*buffer);
             buffer = nullptr;
             size_t capacity = 16; while (capacity < size) capacity *= 2;
             BufferProperties p{}; p.size = capacity; p.usage = BufferUsage::Uniform;

@@ -2,6 +2,11 @@ Shader "Forge/Volume/Reconstruct"
 {
     Properties
     {
+        UInt VolumeRayProjection = 0
+        Vector3 VolumeRayOrigin = (0, 0, 0)
+        Vector4 VolumeRayMapping = (1, 1, 0, 0)
+        UInt VolumeRayStride = 1
+
         Texture2D VolumeRadiance = ""
         Texture2D VolumeTransmittance = ""
         Texture2D VolumeReferenceDepth = ""

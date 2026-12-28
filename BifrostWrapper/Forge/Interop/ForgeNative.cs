@@ -27,6 +27,8 @@ internal static unsafe class ForgeNative
     internal static extern int TextureColorFormat(ForgeSafeHandle texture, out uint format);
     [DllImport(Library, EntryPoint = "bfForgeReadRenderTargetColorUint32", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int ReadRenderTargetColorUint32(ForgeSafeHandle target, uint index, byte* destination, ulong length);
+    [DllImport(Library, EntryPoint = "bfForgeCreateVolumeTarget", CallingConvention = Convention, ExactSpelling = true)]
+    internal static extern int CreateVolumeTarget(ForgeSafeHandle context, uint width, uint height, uint depth, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateStorageTarget", CallingConvention = Convention, ExactSpelling = true)]
     internal static extern int CreateStorageTarget(ForgeSafeHandle context, uint width, uint height, uint* colors, uint colorCount, uint depthFormat, uint samples, out ulong result);
     [DllImport(Library, EntryPoint = "bfForgeCreateComputeProgram", CallingConvention = Convention, ExactSpelling = true)]

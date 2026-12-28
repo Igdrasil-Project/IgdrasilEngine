@@ -21,6 +21,7 @@ protected:
     void BindDescriptorSetsInternal(PipelineBindPoint point, PipelineLayout& layout, uint32_t firstSet, const std::vector<DescriptorSet*>& sets, const std::vector<uint32_t>& dynamicOffsets) override {}
     void PushConstantsInternal(PipelineLayout& layout, ShaderStageFlags stages, uint32_t offset, const std::vector<uint8_t>& data) override {}
     void DispatchInternal(uint32_t x, uint32_t y, uint32_t z) override {}
+    void DispatchIndirectInternal(Buffer&, uint64_t) override {}
     void BeginRenderingInternal(const RenderingInfo& info) override {}
     void EndRenderingInternal() override {}
     void SetViewportInternal(const Viewport& viewport) override {}

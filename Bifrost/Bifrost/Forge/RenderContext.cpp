@@ -73,7 +73,9 @@ namespace bifrost::forge
         // avoid staging commands/fence waits; prefer BAR/device-local host-visible memory.
         BufferProperties p{}; p.size = vertexBytes + indexBytes;
         p.usage = BufferUsage::Vertex | BufferUsage::Index | BufferUsage::TransferDestination;
-        const bool direct = p.size <= 64 * 1024;
+        // Dynamic HUD geometry routinely exceeds 64 KiB. A synchronous staging
+        // submit here would also wait for unrelated frames on the graphics queue.
+        const bool direct = p.size <= 256 * 1024;
         if (direct) { p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::DeviceLocal | MemoryProperty::HostCoherent; }
         state->vertices = direct ? &_state->AcquireMeshBuffer(size_t(p.size)) : &_state->device->CreateBuffer(p);
         state->indices = state->vertices; state->recyclable = direct;
@@ -155,7 +157,7 @@ namespace bifrost::forge
         auto& buffer = _state->device->CreateBuffer(p);
         return std::shared_ptr<Buffer>(&buffer, [owner = _state](Buffer* released)
         {
-            try { owner->device->DestroyResource(*released); }
+            try { owner->DestroyRetired(*released); }
             catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
         });
     }
@@ -170,7 +172,7 @@ namespace bifrost::forge
         auto& buffer = _state->device->CreateBuffer(p);
         auto resource = std::shared_ptr<Buffer>(&buffer, [owner = _state](Buffer* released)
         {
-            try { owner->device->DestroyResource(*released); }
+            try { owner->DestroyRetired(*released); }
             catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
         });
         auto& memory = buffer.getMemory();

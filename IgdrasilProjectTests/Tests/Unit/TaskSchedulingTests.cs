@@ -132,9 +132,19 @@ public class TaskSchedulingTests
         Assert.That(TaskManager.Wait(TimeSpan.FromSeconds(1)), Is.True);
     }
 
-    [Test]
-    public void RenderConditionDoesNotHoldBarrierAndRetainsCompletionAfterBecomingReady()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RenderConditionDoesNotHoldBarrierAndRetainsCompletionAfterBecomingReady(bool recreateQueue)
     {
+        if (recreateQueue)
+        {
+            TaskManager.SetRenderMode(true);
+            using var completed = new ManualResetEventSlim();
+            TaskManager.AddRenderTask(completed.Set);
+            Assert.That(completed.Wait(TimeSpan.FromSeconds(2)), Is.True);
+            TaskManager.SetRenderMode(false);
+        }
+
         var enabled = false;
         var calls = 0;
         var task = new SimpleTask(() => calls++, () => enabled, () => false, true) { Category = TaskCategory.Render };

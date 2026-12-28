@@ -16,11 +16,11 @@ namespace bifrost::forge::detail
         auto& device = *owner->device;
         if (!slot.computePool || slot.computeCapacity < count)
         {
-            if (slot.computePool) device.DestroyResource(*slot.computePool);
+            if (slot.computePool) owner->DestroyRetired(*slot.computePool);
             slot.computePool = nullptr; slot.computeSets.clear(); slot.computeCapacity = 1;
             while (slot.computeCapacity < count) slot.computeCapacity *= 2;
             DescriptorPoolProperties p{}; p.maxSets = slot.computeCapacity;
-            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,11 * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity},{DescriptorType::StorageBuffer,2 * slot.computeCapacity}};
+            p.sizes = {{DescriptorType::StorageImage,slot.computeCapacity},{DescriptorType::CombinedImageSampler,SampledTextureCount * slot.computeCapacity},{DescriptorType::UniformBuffer,2 * slot.computeCapacity},{DescriptorType::StorageBuffer,2 * slot.computeCapacity}};
             slot.computePool = &device.CreateDescriptorPool(p);
         }
         while (slot.computeSets.size() < count) slot.computeSets.push_back(&slot.computePool->Allocate(*owner->computeBindings));
@@ -67,7 +67,7 @@ namespace bifrost::forge::detail
         auto* storage = pass.storage ? pass.storage.get() : owner->defaultStorage;
         DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
         std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding,dataBuffer};
-        for (uint32_t t = 0; t < 8; ++t) writes.push_back(input(4+t,pass.textureParameters[t]));
+        for (uint32_t t = 0; t < NamedTextureCount; ++t) writes.push_back(input(TextureBinding(t),pass.textureParameters[t]));
         auto* work = pass.work ? pass.work.get() : owner->defaultStorage;
         DescriptorWrite scratch{}; scratch.binding = 16; scratch.buffers = {{work,0,work->getProperties().size}};
         writes.push_back(scratch);

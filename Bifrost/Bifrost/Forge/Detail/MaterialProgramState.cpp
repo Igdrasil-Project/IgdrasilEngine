@@ -15,10 +15,10 @@ namespace bifrost::forge::detail
     {
         try
         {
-            for (auto& p : pipelines) owner->device->DestroyResource(*p.second);
-            for (auto* shader : attachmentVariants) owner->device->DestroyResource(*shader);
-            if (fragment) owner->device->DestroyResource(*fragment);
-            if (vertex) owner->device->DestroyResource(*vertex);
+            for (auto& p : pipelines) owner->DestroyRetired(*p.second);
+            for (auto* shader : attachmentVariants) owner->DestroyRetired(*shader);
+            if (fragment) owner->DestroyRetired(*fragment);
+            if (vertex) owner->DestroyRetired(*vertex);
         }
         catch (const std::exception& e) { BF_LOG_ERROR(e.what()); }
     }
@@ -37,7 +37,7 @@ namespace bifrost::forge::detail
         if (completed.code != fragment->getProperties().code)
         {
             effectiveFragment = &owner->device->CreateShader(completed);
-            try { attachmentVariants.push_back(effectiveFragment); } catch (...) { owner->device->DestroyResource(*effectiveFragment); throw; }
+            try { attachmentVariants.push_back(effectiveFragment); } catch (...) { owner->DestroyRetired(*effectiveFragment); throw; }
         }
         p.stages = {{vertex, ShaderStageFlags::Vertex}, {effectiveFragment, ShaderStageFlags::Fragment}};
         p.state.colorFormats = formats; p.state.samples = samples;
@@ -71,7 +71,7 @@ namespace bifrost::forge::detail
         }
         auto& pipeline = owner->device->CreateGraphicsPipeline(p);
         BF_LOG_WRITE(BF_LogLevel::BF_LOG_DEBUG, "Forge.Pipeline", "Created graphics pipeline.");
-        try { pipelines.emplace(key, &pipeline); } catch (...) { owner->device->DestroyResource(pipeline); throw; }
+        try { pipelines.emplace(key, &pipeline); } catch (...) { owner->DestroyRetired(pipeline); throw; }
         return pipeline;
     }
 }

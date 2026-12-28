@@ -160,13 +160,15 @@ Execute. Общие параметры нельзя менять внутри Ex
 | 1 | Фиксированный color sampler | `RuneColor` |
 | 2 | Depth sampler | `RuneDepth` |
 | 3 | Numeric Properties uniform buffer | Тот же layout Properties |
-| 4–11 | До 8 named Texture2D | Те же именованные samplers |
+| 4–11 и 17–24 | До 16 именованных текстур | Те же именованные samplers |
 | 12 | Draw identity UBO: Object/Material ID | Не используется |
 | 13 | `RuneIds` для InputIds | `RuneIds` для InputIds |
 | 14 | Автоматические матрицы камеры и размеры | Матрицы камеры для размеров compute target |
 
+Первые 8 текстур сохраняют прежние привязки. Слоты 9–16 требуют обновлённой нативной библиотеки Bifrost. С учётом RuneColor, RuneDepth и RuneIds устройство должно поддерживать минимум 19 combined image samplers на стадию.
+
 Каждый scalar/vector занимает 16 байт; NxN-матрица занимает N строк по 16 байт.
-Лимит числовых значений — 16 KiB, текстур — 8 на shader. Порядок объявления
+Лимит числовых значений — 16 KiB, текстур — 16 на shader. Порядок объявления
 определяет layout; шейдер и его Properties должны компилироваться вместе.
 
 Существующий `Bindings { Property Exposure -> uExposure }` создаёт alias для

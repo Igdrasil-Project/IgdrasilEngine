@@ -63,7 +63,7 @@ namespace bifrost::forge::detail
         {
             uint32_t capacity = 16; while (capacity < count) capacity *= 2;
             auto* replacement = &owner->device->CreateTimestampQueryPool(capacity,owner->graphics->getFamilyIndex());
-            if (capture.pool) owner->device->DestroyResource(*capture.pool);
+            if (capture.pool) owner->DestroyRetired(*capture.pool);
             capture.pool = replacement;
         }
         capture.frame = std::move(frame); capture.queryCount = count;
