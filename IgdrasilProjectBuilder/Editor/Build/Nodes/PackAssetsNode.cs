@@ -36,6 +36,7 @@ public sealed class PackAssetsNode : BuildNode
             return;
         }
 
+        var lowerer = new BuildRuneLowerer(Parameters, Path.GetDirectoryName(Path.GetFullPath(request.TargetProjectPath))!);
         IShaderCompilerLibrary? shaderCompiler = null;
         if (request.PrecompileShaders == true && Directory.Exists(assetDirectory))
         {
@@ -47,7 +48,10 @@ public sealed class PackAssetsNode : BuildNode
             if (OperatingSystem.IsLinux())
                 File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                     | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-            shaderCompiler = VulkanShaderCompilerLibraryFactory.CreateDefault(executable);
+            var slang = new VulkanSlangShaderCompiler(executable);
+            shaderCompiler = new ShaderCompilerLibrary([
+                new SpirVShaderCompiler(), slang, new VulkanRuneShaderCompiler(lowerer, slang)
+            ]);
             progress?.Report($"Precompiling Vulkan shader assets with host Slang ({host}); target {request.RuntimeIdentifier ?? "host"}.");
         }
 
@@ -75,6 +79,7 @@ public sealed class PackAssetsNode : BuildNode
             progress?.Report($"Asset directory '{assetDirectory}' was not found. Created empty root bundle '{outputPath}'.");
         }
 
+        if (request.PrecompileShaders == true) lowerer.Validate();
         context.SetArtifact("root-asset-bundle-path", outputPath);
     }
 }

@@ -72,6 +72,9 @@ public static class GameBuildGraphFactory
             foreach (var dependencyId in dependencyIds)
                 AddWithDependencies(dependencyId);
 
+            if (configuredNodes?.TryGetValue(nodeId, out var settings) == true)
+                node.Parameters = settings.Parameters?.DeepClone().AsObject()
+                    ?? throw new FormatException($"Expected an object for node '{nodeId}' parameters.");
             graph.Add(new ConfigurableBuildNode(node, dependencyIds));
         }
     }

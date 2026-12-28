@@ -7,6 +7,22 @@ public class MultiTargetBuildTests
 {
     private string _root = null!;
 
+    [TestCase("json", """{"nodeGraph":[{"id":"pack-assets","parameters":{"custom":[true,1,"abc"],"shaderDefines":{"Demo":{"compute":{"SIZE":16}}}}}]}""")]
+    [TestCase("yaml", "nodeGraph:\n  - id: pack-assets\n    parameters:\n      custom: [true, 1, abc]\n      shaderDefines: {Demo: {compute: {SIZE: 16}}}")]
+    public void NodeParametersAreScopedAndIsolated(string extension, string content)
+    {
+        var path = Path.Combine(_root, "igdrasil.build." + extension);
+        File.WriteAllText(path, content);
+        var manifest = new ProjectBuildManifestLoader().Load(path)!;
+        var graph = GameBuildGraphFactory.Create(nodeGraph: manifest.NodeGraph);
+        var settings = graph.Nodes["pack-assets"].Parameters;
+        Assert.That(settings["custom"]!.ToJsonString(), Is.EqualTo("[true,1,\"abc\"]"));
+        Assert.That(settings["shaderDefines"]!["Demo"]!["compute"]!["SIZE"]!.ToJsonString(), Is.EqualTo("16"));
+        Assert.That(graph.Nodes["build-project"].Parameters.Count, Is.Zero);
+        settings.Clear();
+        Assert.That(GameBuildGraphFactory.Create(nodeGraph: manifest.NodeGraph).Nodes["pack-assets"].Parameters.Count, Is.EqualTo(2));
+    }
+
     [SetUp]
     public void SetUp()
     {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using YamlDotNet.RepresentationModel;
 
 namespace IgdrasilEngine.Editor.Build;
@@ -144,6 +145,33 @@ public sealed class ProjectBuildManifestLoader
             .ToArray();
     }
 
+    private static JsonNode? ReadParameter(YamlNode node, int depth)
+    {
+        if (depth > 64) throw new FormatException("Build parameters are nested too deeply.");
+        if (node is YamlMappingNode map)
+        {
+            var result = new JsonObject();
+            foreach (var pair in map.Children)
+            {
+                if (pair.Key is not YamlScalarNode { Value: { } key })
+                    throw new FormatException("Build parameter names must be scalars.");
+                result.Add(key, ReadParameter(pair.Value, depth + 1));
+            }
+            return result;
+        }
+        if (node is YamlSequenceNode list)
+            return new JsonArray(list.Children.Select(item => ReadParameter(item, depth + 1)).ToArray());
+        if (node is not YamlScalarNode scalar) throw new FormatException("Unsupported build parameter.");
+        if (scalar.Style == YamlDotNet.Core.ScalarStyle.Plain && scalar.Value is { } text)
+        {
+            if (bool.TryParse(text, out var flag)) return flag;
+            if (text is "null" or "~") return null;
+            if (decimal.TryParse(text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var number)) return number;
+        }
+        return scalar.Value;
+    }
+
     private static ProjectBuildNodeManifest[]? GetNodeGraph(YamlMappingNode root, string key)
     {
         if (!TryGetNode(root, key, out var node) || node is not YamlSequenceNode sequence)
@@ -167,7 +195,10 @@ public sealed class ProjectBuildManifestLoader
                     {
                         Id = id,
                         Enabled = GetBool(mapping, "enabled") ?? true,
-                        DependsOn = GetStringSequence(mapping, "dependsOn")
+                        DependsOn = GetStringSequence(mapping, "dependsOn"),
+                        Parameters = TryGetNode(mapping, "parameters", out var args)
+                            ? ReadParameter(args!, 0) as JsonObject ?? throw new FormatException($"Expected a parameter mapping for '{id}'.")
+                            : new JsonObject()
                     });
                     break;
                 }

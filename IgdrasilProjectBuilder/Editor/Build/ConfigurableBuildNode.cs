@@ -9,6 +9,7 @@ internal sealed class ConfigurableBuildNode : BuildNode
     public ConfigurableBuildNode(BuildNode inner, IReadOnlyList<string> dependencies) : base(inner.Id, dependencies.ToArray())
     {
         _inner = inner;
+        Parameters = inner.Parameters;
     }
 
     public override string DisplayName => _inner.DisplayName;

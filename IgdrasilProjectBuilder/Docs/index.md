@@ -300,3 +300,38 @@ still work without a native compiler. The first source build after this update
 can take longer because it rebuilds every object. No AppData cache is used.
 
 This build-provenance fix was AI-assisted and is covered by BifrostBuildStampTests.
+
+## Per-node parameters
+
+Each entry in `nodeGraph` may contain a `parameters` object in JSON or YAML.
+The builder gives each node an independent copy via `BuildNode.Parameters`.
+Only the receiving node interprets its keys. Use the existing node dependencies.
+
+```json
+{
+  "precompileShaders": true,
+  "nodeGraph": [
+    {
+      "id": "pack-assets",
+      "parameters": {
+        "shaderDefines": {
+          "Effects/Fog": {
+            "all": { "QUALITY": 1 },
+            "compute": { "QUALITY": 2 },
+            "passes": { "Integrate": { "QUALITY": 3 } }
+          },
+          "Effects/Clouds": "Build/Clouds.json"
+        }
+      }
+    }
+  ]
+}
+```
+
+Merge the example entry into the existing graph to keep the other build steps.
+The keys are exact Rune shader names. A file path is relative to the project file
+and the file contains one profile. Integer Slang macros are applied after linking
+in this order — `all`, then `vertex`, `fragment` or `compute`, then the named pass.
+Unknown passes and unused shader names fail precompilation. For runtime source
+compilation, read the same profile with `RuneShaderDefines.Read` and call
+`Apply` on the lowering result. The builder does not deploy profile files.

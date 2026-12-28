@@ -8,6 +8,9 @@ public abstract class BuildNode
         Dependencies = dependencies;
     }
 
+    /// <summary>Parameters scoped to this node in the project build manifest.</summary>
+    public System.Text.Json.Nodes.JsonObject Parameters { get; internal set; } = new();
+
     public string Id { get; }
 
     public IReadOnlyList<string> Dependencies { get; }
