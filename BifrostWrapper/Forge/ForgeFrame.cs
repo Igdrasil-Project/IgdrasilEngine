@@ -9,6 +9,20 @@ public sealed class ForgeFrame : ForgeObject
 {
     private FVector4 _clearColor = new ForgeView().ClearColor;
     private bool _hasExplicitWork;
+    [ThreadStatic] private static bool _noRecordTimer;
+
+    /// <summary>CPU time in native Record, excluding submission and presentation.
+    /// Call on the render thread after Present and before the next frame. Older backends return zero.</summary>
+    public static double LastRecordMilliseconds(out uint passCount)
+    {
+        if (!_noRecordTimer)
+        {
+            try { return ForgeNative.RecordMilliseconds(out passCount); }
+            catch (EntryPointNotFoundException) { _noRecordTimer = true; }
+        }
+        passCount = 0;
+        return 0;
+    }
     private bool _windowColorStored;
     private bool _windowDepthStored;
     private ForgeRenderPassOptions? _windowPass;

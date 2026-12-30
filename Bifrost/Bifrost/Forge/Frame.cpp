@@ -157,9 +157,10 @@ namespace bifrost::forge
         auto state = _window;
         try
         {
-            auto start = cpuFrame.Start();
+            auto start = bifrost::detail::FrameTimings::Clock::now();
             state->Record(_view, _draws, _passes, _lighting);
-            cpuFrame.record = cpuFrame.Ms(start);
+            cpuFrame.record = std::chrono::duration<double, std::milli>(bifrost::detail::FrameTimings::Clock::now() - start).count();
+            cpuFrame.passCount = _passes.size();
             auto& slot = state->slots.at(state->current.slot);
             slot.retainedSerial = state->current.serial;
             slot.retained = std::move(_draws);

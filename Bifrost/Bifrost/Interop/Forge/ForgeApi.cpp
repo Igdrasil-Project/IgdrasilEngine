@@ -1,5 +1,6 @@
 #define BIFROST_FORGE_EXPORTS
 #include "ForgeApi.h"
+#include "../../Forge/Detail/FrameTimings.h"
 #include "ForgeHandleEntry.h"
 #include "../../Vulkan/Forge/VulkanForgeBootstrap.h"
 #include "../../Vulkan/PhysicalDevices/VulkanPhysicalDevice.h"
@@ -559,6 +560,12 @@ extern "C"
     { return Guard([&] { Get<forge::Frame>(frame)->DrawInstanced(*Get<forge::Mesh>(mesh),*Get<forge::Material>(material),*Get<forge::InstanceBuffer>(instances),Matrix(matrix)); }); }
     int32_t bfForgeDrawInstancedPrefix(uint64_t frame, uint64_t mesh, uint64_t material, uint64_t instances, const float* matrix, uint32_t count)
     { return Guard([&] { Require(count > 0,"Instance prefix must be positive."); Get<forge::Frame>(frame)->DrawInstanced(*Get<forge::Mesh>(mesh),*Get<forge::Material>(material),*Get<forge::InstanceBuffer>(instances),Matrix(matrix),count); }); }
+    double bfForgeRecordMilliseconds(uint32_t* passCount)
+    {
+        const auto& timing = bifrost::detail::cpuFrame;
+        if (passCount) *passCount = static_cast<uint32_t>(timing.passCount);
+        return timing.record;
+    }
     int32_t bfForgePresent(uint64_t frame) { return Guard([&] { Get<forge::Frame>(frame)->Present(); }); }
     int32_t bfForgeCancel(uint64_t frame) { return Guard([&] { Get<forge::Frame>(frame)->Cancel(); }); }
 }

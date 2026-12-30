@@ -27,6 +27,7 @@ namespace bifrost::detail
         static double Ms(Stamp start) { return Enabled() ? std::chrono::duration<double,std::milli>(Clock::now()-start).count() : 0; }
         double fence{}, acquire{}, record{}, scene{}, descriptors{}, compute{}, allocations{}, end{}, submit{}, present{};
         unsigned buffers{};
+        size_t passCount{};
         void Log(unsigned long long serial, size_t passes) const
         {
             if (Enabled()) std::fprintf(stderr,"ForgeCPU %llu %zu %.4f %.4f %.4f %.4f %.4f %.4f %.4f %u %.4f %.4f %.4f\n",

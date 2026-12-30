@@ -108,6 +108,8 @@ BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawWithUv(uint64_t frame, uint64_t me
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawInstanced(uint64_t frame, uint64_t mesh, uint64_t material, uint64_t instances);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawInstancedTransformed(uint64_t frame, uint64_t mesh, uint64_t material, uint64_t instances, const float* matrix);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeDrawInstancedPrefix(uint64_t frame, uint64_t mesh, uint64_t material, uint64_t instances, const float* matrix, uint32_t count);
+// Read on the rendering thread after Present and before the next BeginFrame.
+BF_FORGE_API double BF_FORGE_CALL bfForgeRecordMilliseconds(uint32_t* passCount);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgePresent(uint64_t frame);
 BF_FORGE_API int32_t BF_FORGE_CALL bfForgeCancel(uint64_t frame);
 // Additive render-pass ABI. All enums are uint32 and all structures have natural 4-byte alignment.

@@ -123,6 +123,12 @@ public sealed partial class ForgeRenderPipeline : IDisposable
     /// <param name="view">Camera.</param>
     public void ExecuteWithTargets(ForgeFrame frame, uint width, uint height, IReadOnlyDictionary<string,ForgeRenderTarget>? targets,
         Action<ForgePassContext>? drawScene = null, ForgeTexture? texture = null, ForgeView? view = null)
+        => ExecuteSelectedWithTargets(frame,width,height,targets,null,drawScene,texture,view);
+
+    /// <summary>Records selected passes in schedule order. The caller must preserve all resources
+    /// that would have been produced by omitted passes, including after target recreation.</summary>
+    public void ExecuteSelectedWithTargets(ForgeFrame frame, uint width, uint height, IReadOnlyDictionary<string,ForgeRenderTarget>? targets,
+        Func<string,bool>? includePass, Action<ForgePassContext>? drawScene = null, ForgeTexture? texture = null, ForgeView? view = null)
     {
         Check(); ArgumentNullException.ThrowIfNull(frame); frame.CheckUsable();
         if (!ReferenceEquals(frame.Context,_context)) throw new ArgumentException("Frame belongs to a different Forge context.");
@@ -139,6 +145,7 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         {
             foreach (var pass in Plan.Passes)
             {
+                if (includePass != null && !includePass(pass.Name!)) continue;
                 started = true; ExecutePass(frame,pass,drawScene,texture,view);
             }
         }
