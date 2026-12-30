@@ -51,6 +51,12 @@ public sealed class ForgeMaterialCompiler(IShaderCompilerLibrary library, Shader
     {
         EnsureConcrete(definition);
         _ = new ForgeParameterLayout(definition.Properties).ToSlang(definition.Bindings);
+        return CompileComputeWithValidatedLayout(definition, passName, warning);
+    }
+
+    internal ForgeComputeDescription CompileComputeWithValidatedLayout(IShaderDefinitionSource definition, string passName, Action<string>? warning = null)
+    {
+        EnsureConcrete(definition);
         var matches = definition.Passes.Where(item => item.Name == passName).ToArray();
         if (matches.Length != 1) throw new ArgumentException($"Expected one compute pass named '{passName}', found {matches.Length}.",nameof(passName));
         var pass = matches[0];

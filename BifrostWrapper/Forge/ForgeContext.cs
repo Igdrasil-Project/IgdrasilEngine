@@ -174,12 +174,15 @@ public sealed partial class ForgeContext : ForgeObject
     /// <summary>Creates a compute pipeline using storage binding 0, sampled color/depth bindings 1/2 and optional ID binding 13.</summary>
     /// <param name="description">Compiled compute shader and its output image format.</param>
     /// <returns>A disposable compute program.</returns>
-    public unsafe ForgeComputeProgram CreateComputeProgram(ForgeComputeDescription description)
+    public ForgeComputeProgram CreateComputeProgram(ForgeComputeDescription description)
+        => CreateComputeProgram(description, null);
+
+    internal unsafe ForgeComputeProgram CreateComputeProgram(ForgeComputeDescription description, ForgeParameterLayout? sharedLayout)
     {
         CheckUsable(); ArgumentNullException.ThrowIfNull(description); ArgumentNullException.ThrowIfNull(description.Shader);
         ValidateShader(description.Shader);
-        var layout = new ForgeParameterLayout(description.Properties);
-        using var defaults = new ForgeParameters(description.Properties);
+        var layout = sharedLayout ?? new ForgeParameterLayout(description.Properties);
+        using var defaults = sharedLayout == null ? new ForgeParameters(description.Properties) : null;
         if (description.OutputFormat is not (ForgeRenderTargetColorFormat.Rgba8 or ForgeRenderTargetColorFormat.Rgba16Float or ForgeRenderTargetColorFormat.Rgba32Float or ForgeRenderTargetColorFormat.R32Uint or ForgeRenderTargetColorFormat.Rg32Uint or ForgeRenderTargetColorFormat.Rgba32Uint))
             throw new ArgumentOutOfRangeException(nameof(description));
         fixed (byte* code = description.Shader.Code)

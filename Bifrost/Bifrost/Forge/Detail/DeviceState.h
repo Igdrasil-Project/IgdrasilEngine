@@ -7,7 +7,7 @@
 namespace bifrost { class DeviceResource; class DescriptorSetLayout; class PipelineLayout; class Buffer; class CommandBuffer; }
 namespace bifrost::forge::detail
 {
-    struct MaterialProgramState; struct TextureState;
+    struct ComputeKernel; struct MaterialProgramState; struct TextureState;
     struct DeviceState
     {
         std::unique_ptr<RenderBackend> backend;
@@ -23,6 +23,7 @@ namespace bifrost::forge::detail
         DescriptorSetLayout* computeBindings = nullptr;
         PipelineLayout* computeLayout = nullptr;
         std::map<MaterialProgramKey, std::weak_ptr<MaterialProgramState>> programs;
+        std::vector<std::weak_ptr<ComputeKernel>> computeKernels;
         std::vector<Buffer*> meshBuffers;
         std::weak_ptr<TextureState> whiteTexture;
         Buffer* defaultParameters = nullptr;

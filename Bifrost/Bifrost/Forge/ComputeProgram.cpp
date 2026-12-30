@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ComputeProgram.h"
 #include "../Core/Buffers/Buffer.h"
 #include "Detail/SceneShaderResources.h"
@@ -11,7 +12,7 @@
 #include "../Utils/BifrostLogging.h"
 namespace bifrost::forge::detail
 {
-    ComputeProgramState::~ComputeProgramState()
+    ComputeKernel::~ComputeKernel()
     {
         try
         {
@@ -45,11 +46,35 @@ namespace bifrost::forge
         state->outputFormat = outputFormat;
         state->ValidateDispatch(1,1,1);
         _state->EnsureComputeLayouts();
-        state->shader = &_state->device->CreateShader(shader);
-        state->usesSceneResources = detail::UsesSceneResources(shader);
-        state->usesWork = detail::HasDecoration(shader,33,16); // Binding 16 is reserved for RuneWork.
-        ComputePipelineProperties p{}; p.layout = state->usesSceneResources ? _state->sceneComputeLayout : _state->computeLayout; p.stage = {state->shader,ShaderStageFlags::Compute};
-        state->pipeline = &_state->device->CreateComputePipeline(p);
+        auto& kernels = _state->computeKernels;
+        kernels.erase(std::remove_if(kernels.begin(), kernels.end(), [](const auto& k) { return k.expired(); }), kernels.end());
+        for (const auto& entry : kernels)
+        {
+            auto k = entry.lock();
+            if (k && k->outputFormat == outputFormat && k->source.codeFormat == shader.codeFormat &&
+                k->source.code == shader.code)
+            {
+                state->kernel = std::move(k);
+                break;
+            }
+        }
+        if (!state->kernel)
+        {
+            auto k = std::make_shared<detail::ComputeKernel>();
+            k->owner = _state;
+            k->source = shader;
+            k->outputFormat = outputFormat;
+            k->shader = &_state->device->CreateShader(shader);
+            k->usesSceneResources = detail::UsesSceneResources(shader);
+            k->usesWork = detail::HasDecoration(shader,33,16); // Binding 16 is reserved for RuneWork.
+            ComputePipelineProperties p{}; p.layout = k->usesSceneResources ? _state->sceneComputeLayout : _state->computeLayout; p.stage = {k->shader,ShaderStageFlags::Compute};
+            k->pipeline = &_state->device->CreateComputePipeline(p);
+            kernels.emplace_back(k);
+            state->kernel = std::move(k);
+        }
+        state->pipeline = state->kernel->pipeline;
+        state->usesSceneResources = state->kernel->usesSceneResources;
+        state->usesWork = state->kernel->usesWork;
         state->fallback = GetWhiteTexture();
         ComputeProgram result; result._state = std::move(state); return result;
     }

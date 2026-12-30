@@ -100,9 +100,8 @@ namespace bifrost::forge::detail
                     slot.uniforms.clear();
                     slot.mappedUniforms.clear();
                     for (auto* buffer : slot.parameters) if (buffer) owner->device->DestroyResource(*buffer);
-                    for (auto* buffer : slot.computeParameters) if (buffer) owner->device->DestroyResource(*buffer);
-                    for (auto* buffer : slot.computeCameras) if (buffer) owner->device->DestroyResource(*buffer);
-                    slot.computeCameras.clear(); slot.parameters.clear(); slot.computeParameters.clear();
+                    for (auto* buffer : slot.computeUniforms) if (buffer) owner->device->DestroyResource(*buffer);
+                    slot.parameters.clear(); slot.computeUniforms.clear();
                 }
                 ClearDepth();
                 completedGpuProfile.reset();

@@ -1,3 +1,4 @@
+#include "Detail/FrameTimings.h"
 #include "Frame.h"
 #include "../Core/Buffers/Buffer.h"
 #include "Detail/ColorFormats.h"
@@ -11,6 +12,7 @@
 #include "../Core/Frames/FrameLoop.h"
 #include <cmath>
 #include <stdexcept>
+using bifrost::detail::cpuFrame;
 namespace bifrost::forge
 {
     Frame::Frame() = default;
@@ -155,12 +157,15 @@ namespace bifrost::forge
         auto state = _window;
         try
         {
+            auto start = cpuFrame.Start();
             state->Record(_view, _draws, _passes, _lighting);
+            cpuFrame.record = cpuFrame.Ms(start);
             auto& slot = state->slots.at(state->current.slot);
             slot.retainedSerial = state->current.serial;
             slot.retained = std::move(_draws);
             slot.retainedPasses = _passes;
             const auto status = state->loop->EndFrame(state->current);
+            cpuFrame.Log(state->current.serial, _passes.size());
             state->CommitGpuCapture();
             state->CommitPasses(_passes);
             state->slots.at(state->current.slot).depthInitialized = true;

@@ -1,6 +1,8 @@
+#include "FrameTimings.h"
 #include "WindowState.h"
 #include "../../Core/Buffers/Buffer.h"
 #include <cstring>
+using bifrost::detail::cpuFrame;
 namespace bifrost::forge::detail
 {
     Buffer& WindowState::PrepareParameters(std::vector<Buffer*>& buffers, size_t index, const std::shared_ptr<const std::vector<uint8_t>>& data)
@@ -19,7 +21,9 @@ namespace bifrost::forge::detail
             size_t capacity = 16; while (capacity < size) capacity *= 2;
             BufferProperties p{}; p.size = capacity; p.usage = BufferUsage::Uniform;
             p.requiredMemory = MemoryProperty::HostVisible; p.preferredMemory = MemoryProperty::HostCoherent;
+            auto start = cpuFrame.Start();
             buffer = &owner->device->CreateBuffer(p);
+            cpuFrame.allocations += cpuFrame.Ms(start); ++cpuFrame.buffers;
         }
         auto& memory = buffer->getMemory(); std::memcpy(memory.Map(),data,size);
         memory.Flush(0,size); memory.Unmap(); return *buffer;

@@ -1,3 +1,4 @@
+#include "FrameTimings.h"
 #include "WindowState.h"
 #include "RenderTargetState.h"
 #include "MaterialState.h"
@@ -14,10 +15,12 @@
 #include "../../Core/Images/Image.h"
 #include "../../Core/Images/ImageView.h"
 #include "../../Core/Pipelines/GraphicsPipeline.h"
+#include "../../Vulkan/PhysicalDevices/VulkanPhysicalDevice.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
+using bifrost::detail::cpuFrame;
 namespace bifrost::forge::detail
 {
     namespace
@@ -124,8 +127,39 @@ namespace bifrost::forge::detail
             }
         }
         BeginGpuCapture(passes);
+        auto prepareStart = cpuFrame.Start();
         const auto sceneSets = PrepareSceneBindings(passes,draws);
+        cpuFrame.scene = cpuFrame.Ms(prepareStart); prepareStart = cpuFrame.Start();
         PrepareComputeDescriptors(slot,std::count_if(passes.begin(),passes.end(),[](const PassRequest& pass) { return bool(pass.compute); }));
+        cpuFrame.descriptors = cpuFrame.Ms(prepareStart);
+        // The frame loop has completed this slot's fence. Pack independent
+        // descriptor ranges before recording, mapping the slot only once.
+        slot.computeSlices.clear();
+        auto& bytes = slot.computeBytes;
+        bytes.clear();
+        if (slot.computePool)
+        {
+            const auto* physical = dynamic_cast<const vulkan::VulkanPhysicalDevice*>(device.getParent());
+            const size_t alignment = physical ? physical->getInternal().getProperties().limits.minUniformBufferOffsetAlignment : 256;
+            const auto append = [&](const void* src, size_t size) {
+                const size_t offset = (bytes.size() + alignment - 1) & ~(alignment - 1);
+                bytes.resize(offset + size);
+                std::memcpy(bytes.data() + offset, src, size);
+                return offset;
+            };
+            for (const auto& pass : passes) if (pass.compute)
+            {
+                FrameUniforms data{};
+                data.camera = CameraUniforms::From(pass.view,pass.target->description.width,pass.target->description.height);
+                data.view = pass.view.view;
+                data.camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
+                const auto camera = append(&data,sizeof(data));
+                const auto params = pass.parameters && !pass.parameters->empty() ?
+                    append(pass.parameters->data(),pass.parameters->size()) : 0;
+                slot.computeSlices.push_back({camera,params});
+            }
+            if (!bytes.empty()) WriteUniform(slot.computeUniforms,0,bytes.data(),bytes.size());
+        }
         if (!draws.empty() && (!slot.pool || slot.capacity < draws.size()))
         {
             if (slot.pool) owner->DestroyRetired(*slot.pool);
@@ -215,7 +249,9 @@ namespace bifrost::forge::detail
             if (slot.gpu.recorded) GpuTimestamp(timingIndex,false);
             if (pass.compute)
             {
+                auto computeStart = cpuFrame.Start();
                 RecordCompute(pass,slot,computeIndex++,initialized,scene);
+                cpuFrame.compute += cpuFrame.Ms(computeStart);
                 if (slot.gpu.recorded) GpuTimestamp(timingIndex++,true);
                 continue;
             }

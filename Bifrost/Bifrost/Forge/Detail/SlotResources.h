@@ -20,7 +20,10 @@ namespace bifrost::forge::detail
         uint32_t capacity = 0;
         std::vector<Buffer*> uniforms;
         std::vector<void*> mappedUniforms;
-        std::vector<Buffer*> parameters, computeParameters, computeCameras;
+        std::vector<Buffer*> parameters, computeUniforms;
+        struct UniformSlice { size_t camera, parameters; };
+        std::vector<UniformSlice> computeSlices;
+        std::vector<uint8_t> computeBytes;
         // Reused only after the frame scheduler has waited for this slot's submission.
         std::vector<DescriptorSet*> sets;
         DescriptorPool* computePool = nullptr;

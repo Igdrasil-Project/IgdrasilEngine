@@ -37,15 +37,18 @@ namespace bifrost::forge::detail
         image.destinationAccess = AccessFlags::ShaderRead | AccessFlags::ShaderWrite;
         PipelineBarrierInfo begin{}; begin.sourceStages = PipelineStage::AllCommands; begin.destinationStages = PipelineStage::ComputeShader; begin.imageBarriers = {image};
         begin.memoryBarriers = {{AccessFlags::MemoryWrite,AccessFlags::ShaderRead}};
-        auto& parameters = PrepareParameters(slot.computeParameters,index,pass.parameters);
-        FrameUniforms cameraData{}; cameraData.camera = CameraUniforms::From(pass.view,pass.target->description.width,pass.target->description.height);
-        cameraData.view = pass.view.view;
-        cameraData.camera.viewportSize = CameraUniforms::Dimensions(current.width,current.height);
-        auto& cameraBuffer = WriteUniform(slot.computeCameras,index,&cameraData,sizeof(cameraData));
-        BufferMemoryBarrier uniformBarrier{}; uniformBarrier.buffer = &parameters; uniformBarrier.size = parameters.getProperties().size;
-        uniformBarrier.sourceAccess = AccessFlags::HostWrite; uniformBarrier.destinationAccess = AccessFlags::UniformRead;
-        begin.sourceStages = begin.sourceStages | PipelineStage::Host; begin.bufferBarriers = {uniformBarrier};
-        uniformBarrier.buffer = &cameraBuffer; uniformBarrier.size = sizeof(cameraData); begin.bufferBarriers.push_back(uniformBarrier);
+        auto* uniform = slot.computeUniforms.at(0);
+        const auto slice = slot.computeSlices.at(index);
+        auto* parameters = slice.parameters ? uniform : owner->defaultParameters;
+        const auto range = slice.parameters ? pass.parameters->size() : parameters->getProperties().size;
+        if (!index)
+        {
+            BufferMemoryBarrier barrier{};
+            barrier.buffer = uniform; barrier.size = slot.computeBytes.size();
+            barrier.sourceAccess = AccessFlags::HostWrite; barrier.destinationAccess = AccessFlags::UniformRead;
+            begin.sourceStages = begin.sourceStages | PipelineStage::Host;
+            begin.bufferBarriers = {barrier};
+        }
         if (pass.work)
         {
             // Order SSBO reuse across dispatches and frames, including command fetch.
@@ -62,8 +65,8 @@ namespace bifrost::forge::detail
             const auto layout = source->aspect == ImageAspect::Depth ? ImageLayout::DepthStencilReadOnlyOptimal : ImageLayout::ShaderReadOnlyOptimal;
             write.images = {{source->sampler,source->view,layout}}; return write;
         };
-        DescriptorWrite values{}; values.binding = 3; values.buffers = {{&parameters,0,parameters.getProperties().size}};
-        DescriptorWrite cameraBinding{}; cameraBinding.binding = 14; cameraBinding.buffers = {{&cameraBuffer,0,sizeof(cameraData)}};
+        DescriptorWrite values{}; values.binding = 3; values.buffers = {{parameters,slice.parameters,range}};
+        DescriptorWrite cameraBinding{}; cameraBinding.binding = 14; cameraBinding.buffers = {{uniform,slice.camera,sizeof(FrameUniforms)}};
         auto* storage = pass.storage ? pass.storage.get() : owner->defaultStorage;
         DescriptorWrite dataBuffer{}; dataBuffer.binding = 15; dataBuffer.buffers = {{storage,0,storage->getProperties().size}};
         std::vector<DescriptorWrite> writes{destination,input(1,pass.inputColor),input(2,pass.inputDepth),values,input(13,pass.inputIds),cameraBinding,dataBuffer};

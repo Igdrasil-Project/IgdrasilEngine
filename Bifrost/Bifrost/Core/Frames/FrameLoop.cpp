@@ -1,3 +1,4 @@
+#include "../../Forge/Detail/FrameTimings.h"
 #include "FrameLoop.h"
 #include "../Window/Backend/SwapChain.h"
 #include "../LogicalDevices/LogicalDevice.h"
@@ -8,6 +9,7 @@
 #include "../Images/ImageView.h"
 #include "../../Utils/BifrostLogging.h"
 #include <algorithm>
+using bifrost::detail::cpuFrame;
 namespace bifrost
 {
     FrameLoop::FrameLoop(SwapChain& swapChain, const FrameLoopProperties& properties) : _swapChain(swapChain), _properties(properties)
@@ -90,6 +92,8 @@ namespace bifrost
         if (_swapChain.NeedsRecreation()) { _swapChain.Recreate(); recreated = true; }
         if (_swapChain.IsSuspended() || !_swapChain.getInfo().imageCount) return {FrameStatus::Suspended};
         auto& slot = _slots[_slot];
+        cpuFrame = {};
+        auto waitStart = cpuFrame.Start();
         if (slot.submitted)
         {
             if (!slot.completed->Wait()) return {FrameStatus::Retry};
@@ -101,6 +105,8 @@ namespace bifrost
         }
         if (slot.acquisitionPending) { slot.acquired->Wait(); slot.acquisitionPending = false; }
         slot.acquired->Reset();
+        cpuFrame.fence = cpuFrame.Ms(waitStart);
+        auto acquireStart = cpuFrame.Start();
         const auto acquisition = _swapChain.AcquireNextImage(*slot.available, slot.acquired, _properties.acquireTimeout);
         switch(acquisition.status)
         {
@@ -114,7 +120,10 @@ namespace bifrost
         try
         {
             if (acquisition.imageIndex >= _finished.size()) throw std::runtime_error("Swapchain image count changed without recreation.");
+            cpuFrame.acquire = cpuFrame.Ms(acquireStart);
+            waitStart = cpuFrame.Start();
             if (auto* previous = _imageFences[acquisition.imageIndex]) previous->Wait();
+            cpuFrame.fence += cpuFrame.Ms(waitStart);
             slot.pool->Reset();
             slot.commands->Begin();
             const auto& info = _swapChain.getInfo();
@@ -135,11 +144,15 @@ namespace bifrost
         try
         {
             // Reset only once work is ready to submit: timeout/out-of-date must leave a reusable frame fence.
+            auto submitStart = cpuFrame.Start();
             slot.completed->Reset();
             _swapChain.getProperties().graphicsQueue->Submit(submit, slot.completed);
             slot.submittedSerial = _active.serial;
             slot.submitted = true; _imageFences[image] = slot.completed;
+            cpuFrame.submit = cpuFrame.Ms(submitStart);
+            auto presentStart = cpuFrame.Start();
             const auto status = _swapChain.Present(*_swapChain.getProperties().presentQueue, image, *_finished[image]);
+            cpuFrame.present = cpuFrame.Ms(presentStart);
             _presented[image] = true;
             _hasActive = false; _slot = (_slot + 1) % static_cast<uint32_t>(_slots.size());
             if (status == SwapChainStatus::SurfaceLost) { _surfaceLost = true; return FrameStatus::SurfaceLost; }
@@ -162,14 +175,16 @@ namespace bifrost
     {
         CheckFrame(frame);
         auto& commands = *_active.commands;
+        auto endStart = cpuFrame.Start();
         commands.End();
+        cpuFrame.end = cpuFrame.Ms(endStart);
         return SubmitAndPresent();
     }
     FrameStatus FrameLoop::CancelFrame(const FrameContext& frame)
     {
         CheckFrame(frame);
         auto& slot = _slots[_slot];
-        slot.pool->Reset(); slot.commands->Begin();
+            slot.pool->Reset(); slot.commands->Begin();
         ImageMemoryBarrier discard{}; discard.image = _active.image; discard.newLayout = ImageLayout::PresentSource;
         PipelineBarrierInfo transition{}; transition.sourceStages = PipelineStage::TopOfPipe; transition.destinationStages = PipelineStage::BottomOfPipe;
         transition.imageBarriers = {discard}; slot.commands->PipelineBarrier(transition); slot.commands->End();

@@ -76,11 +76,22 @@ public sealed partial class ForgeRenderPipeline : IDisposable
         Parameters = new ForgeParameters(new ForgeParameterLayout(definition.Properties),() => { Check(); if (_executing) throw new InvalidOperationException("Set shared parameters before Execute; use pass parameters inside callbacks."); },texture => { texture.CheckUsable(); if (!ReferenceEquals(texture.Context,_context)) throw new ArgumentException("Texture belongs to another context."); },context.CheckThread);
         // Compile all stages before creating any GPU resources.
         var compiled = Plan.Passes.Where(pass => pass.Execution?.Draw != ShaderPassDrawMode.Compute).Select(pass => (Pass: pass, Material: compiler.Compile(definition,pass.Name))).ToArray();
-        var compute = Plan.Passes.Where(pass => pass.Execution?.Draw == ShaderPassDrawMode.Compute).Select(pass => (Pass: pass, Program: compiler.CompileCompute(definition,pass.Name!))).ToArray();
+        // The property schema and bindings belong to the definition, not to an individual pass.
+        var computePasses = Plan.Passes.Where(pass => pass.Execution?.Draw == ShaderPassDrawMode.Compute).ToArray();
+        if (computePasses.Length != 0) _ = Parameters.Layout.ToSlang(definition.Bindings);
+        var compute = computePasses.Select(pass => (Pass: pass, Program: compiler.CompileComputeWithValidatedLayout(definition,pass.Name!))).ToArray();
         try
         {
             foreach (var item in compiled) _materials.Add(item.Pass.Name!,context.CreateMaterial(item.Material));
-            foreach (var item in compute) _computePrograms.Add(item.Pass.Name!,context.CreateComputeProgram(item.Program));
+            var timing = Environment.GetEnvironmentVariable("SEP_FORGE_TIMINGS") == "1"
+                ? System.Diagnostics.Stopwatch.StartNew() : null;
+            foreach (var item in compute)
+            {
+                timing?.Restart();
+                _computePrograms.Add(item.Pass.Name!,context.CreateComputeProgram(item.Program,Parameters.Layout));
+                if (timing != null && timing.Elapsed.TotalMilliseconds >= 2)
+                    Console.WriteLine($"[ForgeCompute] {item.Pass.Name} {timing.Elapsed.TotalMilliseconds:F3} ms");
+            }
             _white = context.CreateTexture(1,1,[255,255,255,255],false);
             if (Plan.Passes.Any(pass => pass.Execution?.Draw == ShaderPassDrawMode.Fullscreen))
                 _fullscreen = context.CreateMesh([
