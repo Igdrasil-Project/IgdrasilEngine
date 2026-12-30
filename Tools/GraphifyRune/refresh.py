@@ -76,7 +76,7 @@ def update(stage, revision):
     if (OUT/'graph.html').is_file():
         shutil.copyfile(OUT/'graph.html', stage/'graph.html')
     graphify_rune.OUT = stage
-    graphify_rune.main()
+    graphify_rune.main([])
     final = json.loads(path.read_bytes())
     ids = {n['id'] for n in final['nodes']}
     if len(ids) != len(final['nodes']) or any(

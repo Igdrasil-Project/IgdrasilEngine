@@ -7,5 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Rune/Rune.Core/Rune.Core.csproj" />
+    <!-- Reuse the server's internal stdio client without starting the editor host. -->
+    <Compile Include="../../Rune/Rune.LanguageServer/LspConnection.cs;
+                      ../../Rune/Rune.LanguageServer/SlangProcessClient.cs;
+                      ../../Rune/Rune.LanguageServer/SlangSemanticTokens.cs;
+                      ../../Rune/Rune.LanguageServer/SlangSymbolIdentity.cs" />
   </ItemGroup>
 </Project>

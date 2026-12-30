@@ -1,5 +1,9 @@
 """Add Rune sources to a Graphify node-link graph. Run from the repository root."""
+import argparse
 import base64
+import os
+from resolution import read_profiles
+from slang_index import Body, resolve
 import hashlib
 import json
 from functools import lru_cache
@@ -15,7 +19,7 @@ from tempfile import TemporaryDirectory
 
 TOOL = Path(__file__).resolve().parent
 OUT = Path("graphify-out")
-EXTENSIONS = (".rune", ".runebase", ".runemodule")
+EXTENSIONS = (".rune", ".runebase", ".runemodule", ".slang")
 
 
 def parse():
@@ -24,7 +28,9 @@ def parse():
         "--", *("*" + ext for ext in EXTENSIONS)
     ]).decode().split("\0")
     paths = sorted({p for p in paths if p and Path(p).is_file()})
-    if not paths:
+    standalone = [p for p in paths if p.endswith('.slang')]
+    paths = [p for p in paths if not p.endswith('.slang')]
+    if not paths and not standalone:
         raise ValueError("No Rune files found. Run from the Git root.")
     subprocess.run(["dotnet", "build", TOOL, "-v:q"], check=True)
     data = subprocess.check_output(
@@ -34,6 +40,10 @@ def parse():
     for doc in docs:
         if doc["diagnostics"]:
             raise ValueError(f"{doc['path']}: {doc['diagnostics']}")
+    for path in standalone:
+        stage = {'.frag': 'fragment', '.vert': 'vertex', '.comp': 'compute'}.get(Path(path).with_suffix('').suffix)
+        docs.append(dict(path=path, outline=[], directives=[dict(kind='Stage', line=1, stage=stage,
+                    tokens=['Source', '"""'+Path(path).read_text(encoding='utf-8-sig')+'"""'])]))
     return docs
 
 
@@ -53,17 +63,23 @@ def slang(text):
         yield m[1] or "function", m[2] or m[3], text.count("\n", 0, m.start())
 
 
-def extract(docs, base):
+def extract(docs, base, executable=None, profiles=None):
+    bodies, imports = defaultdict(list), defaultdict(list)
     nodes, edges, issues = {}, [], []
     files, symbols, dependencies = {}, defaultdict(list), defaultdict(list)
     stages = {}
     contracts, parents = {}, {}
 
-    def edge(src, dst, rel, path, line, inferred=False):
+    def edge(src, dst, rel, path, line, inferred=False, evidence=None, variant=None):
         edges.append(dict(source=src, target=dst, relation=rel, source_file=path,
                           source_location=f"L{line}", weight=1.0, _origin="rune",
                           confidence="INFERRED" if inferred else "EXTRACTED",
                           confidence_score=0.85 if inferred else 1.0))
+
+        if evidence:
+            edges[-1]["evidence"] = evidence
+        if variant:
+            edges[-1]["shader_variant"] = variant
 
     def add(path, parent, kind, name, line):
         stem = parent or "rune_" + re.sub(r"\W", "_", path.casefold())
@@ -94,23 +110,27 @@ def extract(docs, base):
         path = doc["path"]
         fid = files[path] = add(path, None, "File", Path(path).name, 1)
         outline(path, fid, doc["outline"])
-        if not doc["outline"]:
+        if not doc["outline"] and not path.endswith(".slang"):
             issues.append(f"{path}: no shader or module declaration")
             continue
-        module = doc["outline"][0]["Name"].replace("/", "::")
+        shader = doc["outline"][0]["Name"] if doc["outline"] else path
         for entry in doc["directives"]:
             kind, tokens, line = entry["kind"], entry["tokens"], entry["line"]
             if kind == "Stage":
                 if tokens[-1].startswith('"""'):
-                    for category, name, offset in slang(tokens[-1][3:-3]):
-                        owner = stages.get((path, line, tokens[0]), fid)
-                        symbol = add(path, owner, "Slang " + category, name,
-                                     entry.get("valueLine", line) + offset)
-                        if category != "function":
-                            symbols[path, module + "::" + name].append(symbol)
+                    owner = stages.get((path, line, tokens[0]), fid)
+                    ns = shader.replace("::", "/") if path.endswith(".runemodule") else ""
+                    body = Body(path, tokens[-1][3:-3], entry.get("valueLine", line), ns, owner, add)
+                    body.shader = shader
+                    body.stage = (entry.get("stage") or tokens[0]).lower()
+                    body.pass_name = entry.get("passName")
+                    bodies[path].append(body)
+                    for key, symbol in body.types.items():
+                        symbols[path, key].append(symbol)
             elif kind in ("Import", "Extends"):
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(path),
                                                           tokens[1].strip('"').replace("\\", "/")))
+                imports[path].append((target, entry.get("stage"), entry.get("passName")))
                 dependencies[path].append((target, "imports" if kind == "Import" else "extends", line))
                 if kind == "Extends":
                     parents[path] = target
@@ -201,6 +221,8 @@ def extract(docs, base):
                 if dst not in seen:
                     edge(node["id"], dst, "references", path, line, inferred=True)
                     seen.add(dst)
+    if executable:
+        issues.extend(resolve(bodies, imports, executable, edge, profiles or [('default', {})]))
     return list(nodes.values()), edges, issues
 
 
@@ -221,13 +243,26 @@ def preserve_offline_html(output):
             return
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--syntax-only', action='store_true')
+    parser.add_argument('--slangd', default=shutil.which("slangd"))
+    parser.add_argument('--defines', action='append', help='Rune defines JSON or shaderDefines mapping')
+    args = parser.parse_args(argv)
+    executable = None if args.syntax_only else shutil.which(args.slangd or 'slangd')
+    if not args.syntax_only and not executable:
+        parser.error('Install slangd or use --syntax-only')
+    paths = args.defines or list(filter(None, os.getenv('GRAPHIFY_RUNE_DEFINES', '').split(os.pathsep)))
+    local_profile = Path('graphify-out/shaderDefines.json')
+    if not paths and local_profile.is_file():
+        paths = [local_profile]
+    profiles = read_profiles(paths)
     graph = json.loads((OUT / "graph.json").read_text(encoding="utf-8"))
     old = {n["id"] for n in graph["nodes"] if n.get("_origin") == "rune"}
     base = [n for n in graph["nodes"] if n["id"] not in old]
     links = [e for e in graph["links"] if e["source"] not in old and e["target"] not in old]
     docs = parse()
-    nodes, edges, issues = extract(docs, base)
+    nodes, edges, issues = extract(docs, base, executable, profiles)
     ids = {n["id"] for n in base + nodes}
     if len(ids) != len(base) + len(nodes) or any(
             e["source"] not in ids or e["target"] not in ids for e in edges):
@@ -247,8 +282,12 @@ def main():
         n.update(community=cid, community_name=labels[cid])
     graph.update(nodes=base + nodes, links=links + edges)
     counts = Counter(e["relation"] for e in edges)
-    summary = (f"{len(docs)} Rune files, {len(nodes)} nodes, {len(edges)} edges, "
+    standalone = sum(doc["path"].endswith(".slang") for doc in docs)
+    summary = (f"{len(docs)-standalone} Rune files, {standalone} Slang files, {len(nodes)} nodes, {len(edges)} edges, "
                f"{len(issues)} unresolved references")
+    evidence = Counter(e['evidence'] for e in edges if e.get('evidence'))
+    semantic = Counter(e['relation'] for e in edges if e.get('evidence') == 'slangd')
+    summary += (f", {evidence['slangd']} slangd resolutions" if executable else ", syntax only")
     print(summary, counts)
     print(*issues[:5], sep="\n")
     report = (OUT / "GRAPH_REPORT.md").read_text(encoding="utf-8")
@@ -264,7 +303,9 @@ def main():
         stage.mkdir()
         for name, data in [("graph.json", graph), (".graphify_labels.json", labels),
                            ("rune.json", dict(files=[d["path"] for d in docs],
-                                              relations=counts, unresolved=issues))]:
+                                              relations=counts, unresolved=issues, evidence=evidence,
+                                              slangd=semantic,
+                                              profiles=[label for label, _ in profiles]))]:
             (stage / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         (stage / "GRAPH_REPORT.md").write_text(report, encoding="utf-8")
         subprocess.run([sys.executable, "-m", "graphify", "export", "html"],
