@@ -24,5 +24,6 @@
     
     <ItemGroup>
       <ProjectReference Include="..\IgdrasilLogging\IgdrasilLogging.csproj" />
+      <ProjectReference Include="..\IgdrasilAuth.Protocol\IgdrasilAuth.Protocol.csproj" />
     </ItemGroup>
 </Project>

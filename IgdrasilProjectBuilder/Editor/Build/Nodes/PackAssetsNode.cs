@@ -62,6 +62,7 @@ public sealed class PackAssetsNode : BuildNode
                 AssetDirectory = assetDirectory,
                 OutputDirectory = request.DistributionDirectory,
                 RootBundleName = request.RootAssetBundleName,
+                AssetKey = request.AssetKey(),
                 PackingRules = request.AssetPackingRules,
                 VulkanShaderCompiler = shaderCompiler
             });
@@ -74,6 +75,7 @@ public sealed class PackAssetsNode : BuildNode
                 AssetDirectory = assetDirectory,
                 OutputDirectory = request.DistributionDirectory,
                 RootBundleName = request.RootAssetBundleName,
+                AssetKey = request.AssetKey(),
                 PackingRules = request.AssetPackingRules
             });
             progress?.Report($"Asset directory '{assetDirectory}' was not found. Created empty root bundle '{outputPath}'.");

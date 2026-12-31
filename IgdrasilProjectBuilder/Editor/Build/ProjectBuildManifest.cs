@@ -1,7 +1,17 @@
+using IgdrasilEngine.Engine.Authentication;
+
 namespace IgdrasilEngine.Editor.Build;
 
 public sealed class ProjectBuildManifest
 {
+    /// <summary>Optional Steam-backed release authorization. Defaults to disabled.</summary>
+    public ServerAuthenticationOptions? ServerAuthentication { get; init; }
+    /// <summary>Enable the Steam license check in addition to bundle encryption.</summary>
+    public bool? SteamDrm { get; init; }
+    /// <summary>Application registered in Steamworks.</summary>
+    public uint? SteamAppId { get; init; }
+    /// <summary>Required shared Steam depot for the encrypted bundle.</summary>
+    public uint? SteamDepotId { get; init; }
     /// <summary>Target runtime identifiers, currently win-x64 and linux-x64.</summary>
     public string[]? Targets { get; init; }
     /// <summary>Optional WSL distribution used for Linux native compilation from Windows.</summary>

@@ -130,6 +130,9 @@ int wmain(int argc, wchar_t* argv[])
 {
     try
     {
+#ifdef IGDRASIL_STEAM_APP_ID
+        const auto steamLicense = bootloader_payload::CheckSteamLicense();
+#endif
         const auto baseDirectory = std::filesystem::path(argv[0]).parent_path();
 #if IGDRASIL_SELF_CONTAINED
         const auto entryDllPath = baseDirectory / bootloader_payload::kBootstrapExecutablePath;
@@ -147,8 +150,10 @@ int wmain(int argc, wchar_t* argv[])
             return 1;
         }
 
-#ifdef IGDRASIL_ENCRYPTED_BUNDLE
-        const auto bundle = PrepareBundle(baseDirectory);
+#ifdef IGDRASIL_STEAM_APP_ID
+        const auto bundle = PrepareBundle(baseDirectory, bootloader_payload::SteamBundleKey(steamLicense));
+#elif defined(IGDRASIL_ENCRYPTED_BUNDLE)
+        const auto bundle = PrepareBundle(baseDirectory, bootloader_payload::BuildBundleKey());
 #endif
         auto commandLine = BuildCommandLine(entryDllPath, argc, argv);
 

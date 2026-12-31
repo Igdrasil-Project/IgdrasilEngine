@@ -6,12 +6,14 @@ using IgdrasilEngine.Engine;
 using IgdrasilEngine.Engine.Utils;
 using IgdrasilEngine.Engine.Utils.Compression;
 using IgdrasilManagedBootstrap;
+using IgdrasilEngine.Engine.Authentication;
 
 var baseDirectory = ResolveLaunchBaseDirectory();
 var configuration = LoadConfiguration(baseDirectory);
 
 var bundlePath = Path.Combine(baseDirectory, configuration.BundleFile);
-var loadedAssemblies = LoadAssemblies(bundlePath, configuration.BundleEncrypted);
+var releaseKey = Authorize(configuration, baseDirectory);
+var loadedAssemblies = LoadAssemblies(bundlePath, configuration.BundleEncrypted, releaseKey);
 var assemblyMap = loadedAssemblies
     .Where(assembly => !string.IsNullOrWhiteSpace(assembly.GetName().Name))
     .ToDictionary(assembly => assembly.GetName().Name!, StringComparer.OrdinalIgnoreCase);
@@ -80,6 +82,9 @@ static BootstrapConfiguration MergeConfiguration(BootstrapConfiguration embedded
     {
         BundleFile = string.IsNullOrWhiteSpace(fileConfiguration.BundleFile) ? embedded.BundleFile : fileConfiguration.BundleFile,
         BundleEncrypted = embedded.BundleEncrypted,
+        Authentication = embedded.Authentication,
+        SteamAppId = embedded.SteamAppId,
+        SteamDepotId = embedded.SteamDepotId,
         EntryAssembly = string.IsNullOrWhiteSpace(fileConfiguration.EntryAssembly) ? embedded.EntryAssembly : fileConfiguration.EntryAssembly,
         WindowTitle = string.IsNullOrWhiteSpace(fileConfiguration.WindowTitle) ? embedded.WindowTitle : fileConfiguration.WindowTitle,
         WindowWidth = fileConfiguration.WindowWidth ?? embedded.WindowWidth,
@@ -102,10 +107,31 @@ static void ApplyWindowOverrides(BootstrapConfiguration configuration)
         AppContext.SetData("Igdrasil.WindowHeight", height);
 }
 
-static IReadOnlyList<Assembly> LoadAssemblies(string filePath, bool encrypted)
+static byte[]? Authorize(BootstrapConfiguration config, string directory)
+{
+    if (config.Authentication.Length == 0) return null;
+    var options = JsonSerializer.Deserialize<ServerAuthenticationOptions>(Convert.FromBase64String(config.Authentication));
+    if (options == null || options.Mode == ServerAuthenticationMode.Disabled) return null;
+    options.Validate();
+    using var steam = new SteamSession(directory);
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 16384 };
+    return LicenseClient.Authorize(options, config.SteamAppId, config.SteamDepotId, steam.Id, steam.Ticket,
+        client, new ActivationStore());
+}
+
+static IReadOnlyList<Assembly> LoadAssemblies(string filePath, bool encrypted, byte[]? releaseKey)
 {
     using var stream = encrypted ? OpenLauncherBundle() : File.OpenRead(filePath);
-    using var dataStream = CompressionHelper.Decompress(stream, CompressionMethod.Brotli);
+    using var content = releaseKey == null ? null : new MemoryStream(ReleaseContent.Open(releaseKey, stream, false));
+    if (content != null)
+    {
+        var assetKey = new byte[32];
+        content.ReadExactly(assetKey);
+        AppContext.SetData(ReleaseContent.AssetKeySlot, assetKey);
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(releaseKey!);
+    }
+    using var dataStream = CompressionHelper.Decompress(content ?? stream, CompressionMethod.Brotli);
     using var reader = new BinaryReader(dataStream);
 
     var assemblyCount = reader.ReadInt32();

@@ -12,7 +12,7 @@ public sealed class ProjectAssetPackager
         Directory.CreateDirectory(request.OutputDirectory);
 
         var outputPath = Path.Combine(request.OutputDirectory, request.RootBundleName);
-        var serializer = new AssetBundleBinarySerializer();
+        var serializer = new AssetBundleBinarySerializer { EncryptionKey = request.AssetKey };
         if (Directory.Exists(request.AssetDirectory))
         {
             var assetIndex = new AssetIndex(request.AssetDirectory);

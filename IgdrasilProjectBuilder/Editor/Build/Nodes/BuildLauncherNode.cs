@@ -38,6 +38,8 @@ public sealed class BuildLauncherNode : BuildNode
                 BootloaderName = request.BootloaderName,
                 EntryAssemblyName = context.GetArtifact<string>("bootstrap-assembly-name"),
                 BundleFileName = request.AssemblyBundleName,
+                SteamAppId = request.BundleSteamAppId,
+                SteamDepotId = request.BundleSteamDepotId,
                 BundleSecret = request.BundleAssemblies && request.EncryptAssemblyBundle ? request.BundleSecret : null,
                 BootstrapDllPath = context.GetArtifact<string>("bootstrap-dll-path"),
                 BootstrapDepsJsonPath = Path.Combine(bootstrapDirectory, $"{request.BootstrapAssemblyName}.deps.json"),

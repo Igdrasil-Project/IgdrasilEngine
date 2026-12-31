@@ -14,14 +14,16 @@
 #include <unistd.h>
 #include <system_error>
 #endif
+#ifdef IGDRASIL_STEAM_APP_ID
+#include "steam_bundle.h"
+#endif
 
 namespace
 {
     // Match AssemblyBundleWriter: AES-256-CBC, zero padding retained for Brotli.
-    void DecryptBundle(unsigned char* bytes, int size)
+    void DecryptBundle(unsigned char* bytes, int size, bootloader_payload::KeyBytes<32> bundleKey)
     {
         using namespace bootloader_payload;
-        auto bundleKey = BuildBundleKey();
         static_assert(sizeof(bundleKey.bytes) == 32);
 #ifdef _WIN32
         BCRYPT_KEY_HANDLE key = nullptr;
@@ -48,7 +50,7 @@ namespace
 #endif
     }
 
-    auto PrepareBundle(const std::filesystem::path& base)
+    auto PrepareBundle(const std::filesystem::path& base, bootloader_payload::KeyBytes<32> bundleKey)
     {
 #ifdef _WIN32
         const std::filesystem::path path(reinterpret_cast<const char8_t*>(bootloader_payload::bundlePath));
@@ -80,7 +82,7 @@ namespace
 #endif
         if (!input.seekg(0).read(reinterpret_cast<char*>(bytes), size))
             throw std::runtime_error("Cannot read assembly bundle.");
-        DecryptBundle(bytes, size);
+        DecryptBundle(bytes, size, bundleKey);
 #ifdef _WIN32
         if (!SetEnvironmentVariableW(L"IGDRASIL_BUNDLE_STREAM", name))
             throw std::runtime_error("Cannot pass bundle mapping to bootstrap.");

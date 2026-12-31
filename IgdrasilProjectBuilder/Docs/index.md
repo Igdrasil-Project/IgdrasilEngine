@@ -4,6 +4,61 @@ title: Project builder
 
 # Building for Windows and Linux
 
+## Optional Steam license check
+
+Steam is disabled by default. Keep the existing encrypted bundle settings and replace both example IDs with your own. Choose a [required depot](https://partner.steamgames.com/doc/store/application/depots) shared by all supported platforms, languages and packages. Optional DLC and language packs are unsuitable.
+
+```json
+{
+  "steamDrm": true,
+  "steamAppId": 1234567,
+  "steamDepotId": 1234568
+}
+```
+
+Set `STEAMWORKS_SDK` to the absolute path of the unpacked [Valve SDK](https://partner.steamgames.com/downloads/list) containing `public` and `redistributable_bin`. When building from Windows with WSL, use the Windows path. Override the manifest with `--steam-drm true --steam-app-id 1234567 --steam-depot-id 1234568` or `--steam-drm false`. Disabled builds ignore both IDs and require no SDK. Rebuild the launcher and bundle together when upgrading from AppID-only builds or changing the mode or either ID.
+
+Steam builds require the native launcher, assembly bundling, encryption and a bundle secret. Ship the copied `steam_api64.dll` or `libsteam_api.so` beside the launcher. Launch through Steam. Keep development-only `steam_appid.txt` out of the depot. The launcher checks the running AppID and [subscription](https://partner.steamgames.com/doc/api/ISteamApps#BIsSubscribed) before opening the bundle. It shuts down its Steam session before starting the game. The game initializes its own session if needed.
+
+The launcher finds the required ID in [GetInstalledDepots](https://partner.steamgames.com/doc/api/ISteamApps#GetInstalledDepots) regardless of mount order. It makes no network request and does not require an online login. Steam must still initialize locally and report the subscription and required depot. Test Steam Offline Mode with the installed release before shipping.
+
+The Steam bundle key uses HMAC-SHA256 with the existing composite key and a nine-byte message. Encode AppID and DepotID as little-endian 32-bit integers followed by the subscription byte (1). Both IDs are public. This local check does not provide server-side [ticket verification](https://partner.steamgames.com/doc/features/auth).
+
+## Optional server authentication
+
+Omit `serverAuthentication` or use `{"mode":"Disabled"}` to preserve the local build and launch path. The other modes require Steam DRM, a native launcher and encrypted assemblies. This configuration is embedded at build time. Rebuild the bootstrap, assembly bundle and all asset bundles together.
+
+```json
+{
+  "steamDrm": true,
+  "steamAppId": 1234567,
+  "steamDepotId": 1234568,
+  "serverAuthentication": {
+    "mode": "OfflineActivation",
+    "endpoint": "https://auth.example.com/v1/authorize",
+    "release": "game-1.0",
+    "publicKey": "<Base64 ECDSA SubjectPublicKeyInfo>"
+  }
+}
+```
+
+| Mode | Launch without a Steam connection or during service outage | Extra content encryption |
+|---|---|---|
+| Disabled | Existing local checks | None |
+| VerifyWhenOnline | Allowed, including first launch | None |
+| OnlineRequired | Denied | AES-256-GCM |
+| OfflineActivation | Requires a valid cached grant for this account, device and release | AES-256-GCM |
+
+Enabled modes obtain a new Steam Web API ticket whenever Steam is online. The bootstrap posts it over HTTPS before loading game code. Offline fallback covers Steam Offline Mode, ticket timeouts, connection or DNS failure, and HTTP 502, 503 or 504. Invalid signatures, TLS failures and explicit denials block launch. HTTP 401 or 403 also clears the offline activation. VerifyWhenOnline is intentionally optional when disconnected.
+
+The two key-based modes require the same random 32-byte Base64 `IGDRASIL_CONTENT_SECRET` on the build host and server. The server derives a release key using the AppID, DepotID, mode and release name. The existing native layer protects the assembly bundle. Inside it, AES-GCM protects compressed assemblies and the asset key derived from both the release key and local bundle key. Packed binary asset bundles are decrypted on read. Loose files and DLC are outside this mechanism.
+
+OfflineActivation uses Windows DPAPI for the current user or Linux Secret Service via `/usr/bin/secret-tool` with an unlocked keyring. It does not save the Steam ticket. Offline revocation takes effect on the next explicit denial or expiration. Local storage and the device identifier are not hardware attestation.
+
+See the [server library and sample host](../../IgdrasilAuth.Server/README.md) for signing keys, Steam credentials and integration.
+
+## Target selection
+
 Add targets to `igdrasil.build.json` beside the game project:
 
 ```json

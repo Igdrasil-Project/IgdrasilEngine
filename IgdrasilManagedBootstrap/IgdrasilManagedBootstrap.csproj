@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\IgdrasilCore\IgdrasilCore.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(IgdrasilSelfContained)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
     <PackageReference Include="Microsoft.ICU.ICU4C.Runtime.linux-x64" Version="72.1.0.3" />

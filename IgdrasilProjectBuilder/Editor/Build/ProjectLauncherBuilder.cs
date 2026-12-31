@@ -19,8 +19,17 @@ public sealed class ProjectLauncherBuilder
 
         Directory.CreateDirectory(request.OutputDirectory);
 
-        if (BuildTarget.IsLinux(request.RuntimeIdentifier))
-            return await BuildLinuxAsync(request, progress, cancellationToken);
+        var linux = BuildTarget.IsLinux(request.RuntimeIdentifier);
+        SteamworksSdk.ValidateBundle(request.SteamAppId, request.SteamDepotId, !string.IsNullOrWhiteSpace(request.BundleSecret));
+        if (request.SteamAppId is { } appId)
+        {
+            if (!HasEmbeddedBootstrapPayload(request))
+                throw new InvalidOperationException("Steam requires an encrypted bundle and a complete bootstrap payload.");
+            var sdk = SteamworksSdk.Resolve(appId, linux);
+            File.Copy(sdk.RuntimeLibrary, Path.Combine(request.OutputDirectory, Path.GetFileName(sdk.RuntimeLibrary)), true);
+        }
+
+        if (linux) return await BuildLinuxAsync(request, progress, cancellationToken);
 
         var msbuildPath = FindMsBuildPath();
         if (msbuildPath is null)
@@ -109,6 +118,14 @@ public sealed class ProjectLauncherBuilder
         var output = await LinuxNativeToolchain.PathAsync(outputPath, request.WslDistribution, cancellationToken);
         List<string> arguments = ["-std=c++17", "-O2", source, "-o", output];
         if (request.BundleSecret != null) arguments.Add("-lcrypto");
+        if (request.SteamAppId is { } appId)
+        {
+            var sdk = SteamworksSdk.Resolve(appId, true);
+            File.Copy(Path.Combine(request.ProjectDirectory, "src", "steam_bundle.h"), Path.Combine(workDirectory, "steam_bundle.h"));
+            var include = await LinuxNativeToolchain.PathAsync(sdk.IncludeDirectory, request.WslDistribution, cancellationToken);
+            var lib = await LinuxNativeToolchain.PathAsync(request.OutputDirectory, request.WslDistribution, cancellationToken);
+            arguments.AddRange(["-I", include, "-L", lib, "-lsteam_api", "-Wl,-rpath,$ORIGIN"]);
+        }
         await LinuxNativeToolchain.RunAsync("g++", arguments.ToArray(),
             request.ProjectDirectory, request.WslDistribution, progress, cancellationToken);
         if (!File.Exists(outputPath))
@@ -134,6 +151,7 @@ public sealed class ProjectLauncherBuilder
                 "/restore",
                 $"/p:Configuration={request.Configuration}",
                 "/p:Platform=x64",
+                request.SteamAppId.HasValue ? "/p:IgdrasilSteam=true" : "/p:IgdrasilSteam=false",
                 $"/p:OutDir={FormatMsBuildPropertyValue(outDir)}",
                 $"/p:TargetName={FormatMsBuildPropertyValue(request.BootloaderName)}"
             }),
@@ -517,12 +535,15 @@ public sealed class ProjectLauncherBuilder
 
     private static string BundleHeader(LauncherBuildRequest request)
     {
+        SteamworksSdk.ValidateBundle(request.SteamAppId, request.SteamDepotId, !string.IsNullOrWhiteSpace(request.BundleSecret));
         if (request.BundleSecret is not { } secret) return string.Empty;
         var path = Encoding.UTF8.GetBytes(request.BundleFileName);
         var key = EncryptionHelper.AesCreateKey(secret);
 
         return $$"""
             #define IGDRASIL_ENCRYPTED_BUNDLE 1
+            {{(request.SteamAppId is { } id ? $"#define IGDRASIL_STEAM_APP_ID {id}u" : "")}}
+            {{(request.SteamDepotId is { } depot ? $"#define IGDRASIL_STEAM_DEPOT_ID {depot}u" : "")}}
             #include "composite_key.h"
 
             namespace bootloader_payload

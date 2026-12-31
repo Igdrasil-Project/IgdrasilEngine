@@ -31,6 +31,9 @@ public sealed class BundleAssembliesNode : BuildNode
             OutputFilePath = Path.Combine(request.DistributionDirectory, request.AssemblyBundleName),
             Encrypt = request.EncryptAssemblyBundle,
             Secret = request.BundleSecret,
+            ReleaseKey = request.ReleaseKey(),
+            SteamAppId = request.BundleSteamAppId,
+            SteamDepotId = request.BundleSteamDepotId,
             ExcludedAssemblyNames = request.ExcludedAssemblyNames
         });
 

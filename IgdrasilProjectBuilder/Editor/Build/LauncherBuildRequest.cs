@@ -2,6 +2,10 @@ namespace IgdrasilEngine.Editor.Build;
 
 public sealed class LauncherBuildRequest
 {
+    /// <summary>Steam application required to open this encrypted bundle, or null for a standalone build.</summary>
+    public uint? SteamAppId { get; init; }
+    /// <summary>Required shared Steam depot for the encrypted bundle.</summary>
+    public uint? SteamDepotId { get; init; }
     public required string ProjectDirectory { get; init; }
     public required string ProjectFilePath { get; init; }
     public required string OutputDirectory { get; init; }

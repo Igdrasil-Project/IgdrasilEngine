@@ -1,7 +1,34 @@
+using IgdrasilEngine.Engine.Authentication;
+
 namespace IgdrasilEngine.Editor.Build;
 
 public sealed class ProjectBuildRequest
 {
+    /// <summary>Optional Steam-backed release authorization. Defaults to disabled.</summary>
+    public ServerAuthenticationOptions? ServerAuthentication { get; init; }
+    /// <summary>Overrides the manifest Steam license check. Disabled by default.</summary>
+    public bool? SteamDrm { get; init; }
+    /// <summary>Steam application to require when SteamDrm is enabled.</summary>
+    public uint? SteamAppId { get; init; }
+    /// <summary>Required shared Steam depot for the encrypted bundle.</summary>
+    public uint? SteamDepotId { get; init; }
+    internal uint? BundleSteamAppId => SteamDrm == true ? SteamAppId : null;
+    internal uint? BundleSteamDepotId => SteamDrm == true ? SteamDepotId : null;
+
+    internal byte[]? ReleaseKey()
+    {
+        if (ServerAuthentication is not { RequiresKey: true } auth) return null;
+        var master = Convert.FromBase64String(Environment.GetEnvironmentVariable("IGDRASIL_CONTENT_SECRET")
+            ?? throw new InvalidOperationException("Set IGDRASIL_CONTENT_SECRET on the build host and authorization server."));
+        try { return ReleaseContent.DeriveKey(master, BundleSteamAppId!.Value, BundleSteamDepotId!.Value, auth.Release, auth.Mode); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(master); }
+    }
+
+    internal byte[]? AssetKey() => ReleaseKey() is { } release
+        ? System.Security.Cryptography.HMACSHA256.HashData(release,
+            AssemblyBundleWriter.CreateBundleKey(BundleSecret!, BundleSteamAppId, BundleSteamDepotId))
+        : null;
+
     public required string TargetProjectPath { get; init; }
     public required string ProjectRoot { get; init; }
     public required string StagingDirectory { get; init; }

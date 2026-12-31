@@ -107,6 +107,9 @@ public sealed class ManagedBootstrapBuilder
               {
                   BundleFile = "{{EscapeCSharp(request.BundleFileName)}}",
                   BundleEncrypted = {{request.BundleEncrypted.ToString().ToLowerInvariant()}},
+                  Authentication = "{{Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(request.ServerAuthentication))}}",
+                  SteamAppId = {{request.SteamAppId ?? 0}}u,
+                  SteamDepotId = {{request.SteamDepotId ?? 0}}u,
                   EntryAssembly = "{{EscapeCSharp(request.GameAssemblyName)}}",
                   WindowTitle = "{{EscapeCSharp(request.WindowTitle)}}",
                   WindowWidth = {{FormatNullableInt(request.WindowWidth)}},

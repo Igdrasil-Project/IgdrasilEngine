@@ -170,6 +170,10 @@ public sealed class ProjectBuildPipeline
                 ? request.ManagedBootstrapObfuscatorCommand
                 : manifest.ManagedBootstrapObfuscatorCommand,
             BundleSecret = request.BundleSecret,
+            SteamDrm = request.SteamDrm ?? manifest?.SteamDrm ?? false,
+            ServerAuthentication = request.ServerAuthentication ?? manifest?.ServerAuthentication,
+            SteamAppId = request.SteamAppId ?? manifest?.SteamAppId,
+            SteamDepotId = request.SteamDepotId ?? manifest?.SteamDepotId,
             NativeBootloaderProjectDirectory = request.NativeBootloaderProjectDirectory,
             UseForgeRuntime = manifest?.UseForgeRuntime ?? request.UseForgeRuntime,
             BifrostNativeLibraryPath = string.IsNullOrWhiteSpace(manifest?.BifrostNativeLibraryPath)
@@ -194,6 +198,22 @@ public sealed class ProjectBuildPipeline
 
     private static void ValidateRequest(ProjectBuildRequest request)
     {
+        request.ServerAuthentication?.Validate();
+        if (request.ServerAuthentication is { Mode: not IgdrasilEngine.Engine.Authentication.ServerAuthenticationMode.Disabled }
+            && request.SteamDrm != true)
+            throw new InvalidOperationException("Server authentication requires steamDrm and an encrypted assembly bundle.");
+        if (request.SteamDrm == true)
+        {
+            if (request.SteamAppId is not > 0)
+                throw new InvalidOperationException("Steam DRM requires a nonzero steamAppId.");
+            if (request.SteamDepotId is not > 0)
+                throw new InvalidOperationException("Steam DRM requires a nonzero steamDepotId.");
+            if (!request.BuildBootloader || !request.BundleAssemblies || !request.EncryptAssemblyBundle)
+                throw new InvalidOperationException("Steam builds require the native bootloader and encrypted assembly bundles.");
+            SteamworksSdk.Resolve(request.SteamAppId.Value, BuildTarget.IsLinux(request.RuntimeIdentifier));
+            if (request.ReleaseKey() is { } key)
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+        }
         if (request.PrecompileShaders == true && !request.PackAssets)
             throw new InvalidOperationException("precompileShaders requires asset packing to be enabled.");
         if (request.RuntimeIdentifier == "win-x64" && !OperatingSystem.IsWindows() && (request.BuildBootloader || request.UseForgeRuntime))

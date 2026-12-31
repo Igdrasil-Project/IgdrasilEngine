@@ -67,9 +67,19 @@ public sealed class ProjectBuildManifestLoader
         return new ProjectBuildManifest
         {
             Targets = GetTargets(root),
+            ServerAuthentication = TryGetNode(root, "serverAuthentication", out var auth)
+                ? ReadParameter(auth!, 0)?.Deserialize<IgdrasilEngine.Engine.Authentication.ServerAuthenticationOptions>(
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                    ?? throw new FormatException("Invalid serverAuthentication mapping.")
+                : null,
             WslDistribution = GetString(root, "wslDistribution"),
             SelfContained = GetBool(root, "selfContained"),
             BundlePocl = GetBool(root, "bundlePocl"),
+            SteamDrm = TryGetNode(root, "steamDrm", out _)
+                ? GetBool(root, "steamDrm") ?? throw new FormatException("steamDrm must be true or false.")
+                : null,
+            SteamAppId = GetString(root, "steamAppId") is { } id ? uint.Parse(id, System.Globalization.CultureInfo.InvariantCulture) : null,
+            SteamDepotId = GetString(root, "steamDepotId") is { } depot ? uint.Parse(depot, System.Globalization.CultureInfo.InvariantCulture) : null,
             PoclDistributionDirectory = GetString(root, "poclDistributionDirectory"),
             BundleSlangCompiler = GetBool(root, "bundleSlangCompiler"),
             PrecompileShaders = GetBool(root, "precompileShaders"),

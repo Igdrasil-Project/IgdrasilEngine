@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using IgdrasilEngine.Engine.IO.AssetBundle.References;
+using IgdrasilEngine.Engine.Authentication;
 
 namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
 {
@@ -9,6 +10,8 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
     public class AssetBundleBinarySerializer : IAssetBundleSerializer
     {
         private static readonly byte[] Magic = [.. "BAB"u8];
+        /// <summary>Optional build-time key for server-protected assets.</summary>
+        public byte[]? EncryptionKey { private get; init; }
         
         /// <summary>
         /// Сериализует контейнер AssetBundle в массив байт
@@ -44,7 +47,8 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
                 writer.Flush();
                 writer.Close();
             }
-            return stream.ToArray();
+            var data = stream.ToArray();
+            return EncryptionKey == null ? data : ReleaseContent.Seal(EncryptionKey, data, true);
         }
         /// <summary>
         /// Сериализует ссылку IReference в бинарный формат
@@ -97,6 +101,13 @@ namespace IgdrasilEngine.Engine.IO.AssetBundle.Serializers
         /// <exception cref="InvalidOperationException">Исключение возникает, если тип не может быть найден или создан</exception>
         public virtual AssetBundle? Deserialize(byte[] data)
         {
+            if (data.AsSpan().StartsWith(ReleaseContent.Magic))
+            {
+                var key = EncryptionKey ?? AppContext.GetData(ReleaseContent.AssetKeySlot) as byte[]
+                    ?? throw new InvalidOperationException("Asset authorization required.");
+                using var encrypted = new MemoryStream(data, writable: false);
+                data = ReleaseContent.Open(key, encrypted, true);
+            }
             if (data.Length < 3) return null;
             using var stream = new MemoryStream(data);
             using var reader = new BinaryReader(stream);

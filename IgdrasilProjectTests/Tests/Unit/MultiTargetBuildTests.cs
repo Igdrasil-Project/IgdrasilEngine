@@ -16,8 +16,10 @@ public class MultiTargetBuildTests
         const string secret = "sample-secret-ключ";
         var fixture = Path.Combine(_root, "fixture");
         File.WriteAllBytes(fixture, [1]);
-        Task<string> Header(string? password) => ProjectLauncherBuilder.BuildEmbeddedPayloadHeaderAsync(new()
+        Task<string> Header(string? password, uint? steamAppId = null, uint? depotId = null) => ProjectLauncherBuilder.BuildEmbeddedPayloadHeaderAsync(new()
         {
+            SteamAppId = steamAppId,
+            SteamDepotId = depotId,
             ProjectDirectory = _root, ProjectFilePath = "unused", OutputDirectory = _root,
             BootloaderName = "Game", EntryAssemblyName = "Bootstrap", BundleFileName = "game.pack",
             RuntimeIdentifier = target, SelfContained = selfContained, BundleSecret = password,
@@ -26,6 +28,15 @@ public class MultiTargetBuildTests
 
         var encrypted = await Header(secret);
         var plain = await Header(null);
+        var steam = await Header(secret, 1234567, 1234568);
+        Assert.That(steam, Does.Contain("#define IGDRASIL_STEAM_DEPOT_ID 1234568u"));
+        Assert.That(encrypted, Does.Not.Contain("IGDRASIL_STEAM_DEPOT_ID"));
+        Assert.That(steam, Does.Contain("#define IGDRASIL_STEAM_APP_ID 1234567u").And.Not.Contain(secret));
+        Assert.That(encrypted, Does.Not.Contain("IGDRASIL_STEAM_APP_ID"));
+        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(() => Header(secret, 0, 1234568)));
+        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(() => Header(secret, 1234567)));
+        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(() => Header(secret, 1234567, 0)));
+        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(() => Header(null, 1234567, 1234568)));
         Assert.That(encrypted, Does.Not.Contain(secret));
         Assert.That(encrypted, Does.Contain("#include \"composite_key.h\"").And.Contain("bundleIV[]"));
         Assert.That(encrypted, Does.Contain("inline KeyBytes<32> BuildBundleKey() noexcept"));
@@ -190,8 +201,38 @@ public class MultiTargetBuildTests
         }
     }
 
-    private ProjectBuildRequest Request(string[]? targets = null) => new()
+    [TestCase("json", """{"steamDrm":true,"steamAppId":16909060,"steamDepotId":84281096}""")]
+    [TestCase("yaml", "steamDrm: true\nsteamAppId: 16909060\nsteamDepotId: 84281096")]
+    public void SteamCheckCanBeDisabledWithoutChangingStandaloneKey(string extension, string manifest)
     {
+        File.WriteAllText(Path.Combine(_root, "igdrasil.build." + extension), manifest);
+        var pipeline = new ProjectBuildPipeline();
+        var root = IgdrasilEngine.Engine.Utils.EncryptionHelper.AesCreateKey("fixture");
+        var expected = System.Security.Cryptography.HMACSHA256.HashData(root, new byte[] { 4, 3, 2, 1, 8, 7, 6, 5, 1 });
+        foreach (var request in pipeline.CreateBuildRequests(Request(["win-x64", "linux-x64"])))
+            Assert.That(AssemblyBundleWriter.CreateBundleKey("fixture", request.BundleSteamAppId, request.BundleSteamDepotId), Is.EqualTo(expected));
+        var disabled = pipeline.CreateBuildRequests(Request(steamDrm: false)).Single();
+        Assert.That(disabled.SteamAppId, Is.EqualTo(16909060u));
+        Assert.That(disabled.SteamDepotId, Is.EqualTo(84281096u));
+        Assert.That(AssemblyBundleWriter.CreateBundleKey("fixture", disabled.BundleSteamAppId, disabled.BundleSteamDepotId), Is.EqualTo(root));
+    }
+
+    [Test]
+    public void SteamDrmRequiresExplicitOptInAndAppId()
+    {
+        var pipeline = new ProjectBuildPipeline();
+        Assert.That(pipeline.CreateBuildRequests(Request()).Single().SteamDrm, Is.False);
+        var error = Assert.ThrowsAsync<InvalidOperationException>(
+            new Func<Task>(() => pipeline.BuildAsync(Request(steamDrm: true))));
+        Assert.That(error!.Message, Does.Contain("steamAppId"));
+        File.WriteAllText(Path.Combine(_root, "igdrasil.build.json"), """{"steamDrm":true,"steamAppId":1234567}""");
+        var missingDepot = Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(() => pipeline.BuildAsync(Request())));
+        Assert.That(missingDepot!.Message, Does.Contain("steamDepotId"));
+    }
+
+    private ProjectBuildRequest Request(string[]? targets = null, bool? steamDrm = null) => new()
+    {
+        SteamDrm = steamDrm,
         TargetProjectPath = Path.Combine(_root, "Game.csproj"), ProjectRoot = _root,
         StagingDirectory = Path.Combine(_root, "staging"), DistributionDirectory = Path.Combine(_root, "dist"),
         Configuration = "Debug", Targets = targets

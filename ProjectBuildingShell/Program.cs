@@ -151,6 +151,9 @@ static async Task<ProjectBuildResult> BuildProjectAsync(BuildOptions options, IP
         WindowWidth = options.WindowWidth,
         WindowHeight = options.WindowHeight,
         BundleSecret = options.Secret,
+        SteamAppId = options.SteamAppId,
+        SteamDepotId = options.SteamDepotId,
+        SteamDrm = options.SteamDrm,
         BootloaderName = options.BootloaderName,
         BootstrapAssemblyName = options.BootstrapName,
         AssemblyBundleName = options.BundleName,
@@ -541,6 +544,15 @@ static string QuoteArgument(string value)
 
 internal abstract class BuildOptions
 {
+    [Option("steam-drm", HelpText = "true or false: require Steam in addition to bundle encryption. Set STEAMWORKS_SDK to the SDK root.")]
+    public bool? SteamDrm { get; init; }
+
+    [Option("steam-app-id", HelpText = "Steam AppID used only when Steam DRM is enabled.")]
+    public uint? SteamAppId { get; init; }
+
+    [Option("steam-depot-id", HelpText = "Shared depot required for all installations when Steam DRM is enabled.")]
+    public uint? SteamDepotId { get; init; }
+
     [Option("bundle-pocl", HelpText = "true or false: package PoCL and its CPU OpenCL dependencies.")]
     public bool? BundlePocl { get; set; }
     [Option("pocl-distribution", HelpText = "Complete unpacked PoCL runtime; supports $(RuntimeIdentifier).")]

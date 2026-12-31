@@ -1,7 +1,13 @@
+using IgdrasilEngine.Engine.Authentication;
+
 namespace IgdrasilEngine.Editor.Build;
 
 public sealed class ManagedBootstrapBuildRequest
 {
+    /// <summary>Optional Steam-backed release authorization. Defaults to disabled.</summary>
+    public ServerAuthenticationOptions? ServerAuthentication { get; init; }
+    internal uint? SteamAppId { get; init; }
+    internal uint? SteamDepotId { get; init; }
     public required string OutputDirectory { get; init; }
     public required string BootstrapProjectPath { get; init; }
     public required string BootstrapAssemblyName { get; init; }

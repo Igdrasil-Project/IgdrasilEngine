@@ -36,9 +36,14 @@ int main(int argc, char* argv[])
 {
     try
     {
+#ifdef IGDRASIL_STEAM_APP_ID
+        const auto steamLicense = bootloader_payload::CheckSteamLicense();
+#endif
         const auto base = std::filesystem::read_symlink("/proc/self/exe").parent_path();
-#ifdef IGDRASIL_ENCRYPTED_BUNDLE
-        const auto bundle = PrepareBundle(base);
+#ifdef IGDRASIL_STEAM_APP_ID
+        const auto bundle = PrepareBundle(base, bootloader_payload::SteamBundleKey(steamLicense));
+#elif defined(IGDRASIL_ENCRYPTED_BUNDLE)
+        const auto bundle = PrepareBundle(base, bootloader_payload::BuildBundleKey());
 #endif
 #if !IGDRASIL_SELF_CONTAINED
         const auto bootstrap = base / ".igdrasil" / "bootstrap";

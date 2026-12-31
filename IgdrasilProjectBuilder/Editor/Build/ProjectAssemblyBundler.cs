@@ -22,7 +22,10 @@ public sealed class ProjectAssemblyBundler
             request.OutputFilePath,
             assemblyPaths,
             request.Encrypt,
-            request.Secret);
+            request.Secret,
+            steamAppId: request.SteamAppId,
+            steamDepotId: request.SteamDepotId,
+            releaseKey: request.ReleaseKey);
 
         return new AssemblyBundleResult
         {
