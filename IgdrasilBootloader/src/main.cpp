@@ -20,6 +20,7 @@
 #ifndef IGDRASIL_SELF_CONTAINED
 #define IGDRASIL_SELF_CONTAINED 0
 #endif
+#include "bundle.h"
 
 namespace
 {
@@ -146,6 +147,9 @@ int wmain(int argc, wchar_t* argv[])
             return 1;
         }
 
+#ifdef IGDRASIL_ENCRYPTED_BUNDLE
+        const auto bundle = PrepareBundle(baseDirectory);
+#endif
         auto commandLine = BuildCommandLine(entryDllPath, argc, argv);
 
         STARTUPINFOW startupInfo{};

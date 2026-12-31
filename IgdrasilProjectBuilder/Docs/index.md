@@ -26,6 +26,18 @@ Run the usual build command from the engine repository:
 dotnet run --project ProjectBuildingShell -- build --project path/to/Game.csproj --output artifacts/game --secret YOUR_BUNDLE_SECRET
 ```
 
+Encrypted games must start through the native launcher. The builder derives the
+AES key and IV from `--secret` and embeds them in the launcher. Rebuild the
+launcher when changing the secret or bundle filename. The managed bootstrap
+receives compressed data and ignores legacy JSON encryption settings.
+Anyone with the launcher can potentially recover the key. Use a dedicated build secret.
+
+Windows uses CNG and a shared memory mapping. Linux uses OpenSSL and an inherited
+memory-backed descriptor created by `memfd_create`. Install `libssl-dev` on Debian or WSL when compiling
+encrypted launchers and provide the matching libcrypto runtime on target machines.
+Linux requires `memfd_create` support. The compressed data may be paged to swap.
+Use `--disable-encryption` for direct managed launches without the bootloader.
+
 Each target is built sequentially, with separate `staging/<target>` and
 `dist/<target>` directories. Only those target directories are cleaned. A failure
 stops the build with a nonzero exit code; completed distributions remain available.

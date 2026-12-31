@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
+#include "bundle.h"
 #ifndef IGDRASIL_SELF_CONTAINED
 #define IGDRASIL_SELF_CONTAINED 0
 #endif
@@ -36,6 +37,9 @@ int main(int argc, char* argv[])
     try
     {
         const auto base = std::filesystem::read_symlink("/proc/self/exe").parent_path();
+#ifdef IGDRASIL_ENCRYPTED_BUNDLE
+        const auto bundle = PrepareBundle(base);
+#endif
 #if !IGDRASIL_SELF_CONTAINED
         const auto bootstrap = base / ".igdrasil" / "bootstrap";
         std::filesystem::create_directories(bootstrap);

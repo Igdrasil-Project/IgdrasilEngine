@@ -8,6 +8,7 @@ public sealed class LauncherBuildRequest
     public required string BootloaderName { get; init; }
     public required string EntryAssemblyName { get; init; }
     public required string BundleFileName { get; init; }
+    public string? BundleSecret { get; init; }
     public string? BootstrapDllPath { get; init; }
     public string? BootstrapDepsJsonPath { get; init; }
     public string? BootstrapRuntimeConfigPath { get; init; }

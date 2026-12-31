@@ -11,7 +11,7 @@ var baseDirectory = ResolveLaunchBaseDirectory();
 var configuration = LoadConfiguration(baseDirectory);
 
 var bundlePath = Path.Combine(baseDirectory, configuration.BundleFile);
-var loadedAssemblies = LoadAssemblies(bundlePath, configuration.BundleSecret, configuration.BundleEncrypted);
+var loadedAssemblies = LoadAssemblies(bundlePath, configuration.BundleEncrypted);
 var assemblyMap = loadedAssemblies
     .Where(assembly => !string.IsNullOrWhiteSpace(assembly.GetName().Name))
     .ToDictionary(assembly => assembly.GetName().Name!, StringComparer.OrdinalIgnoreCase);
@@ -79,8 +79,7 @@ static BootstrapConfiguration MergeConfiguration(BootstrapConfiguration embedded
     return new BootstrapConfiguration
     {
         BundleFile = string.IsNullOrWhiteSpace(fileConfiguration.BundleFile) ? embedded.BundleFile : fileConfiguration.BundleFile,
-        BundleSecret = string.IsNullOrWhiteSpace(fileConfiguration.BundleSecret) ? embedded.BundleSecret : fileConfiguration.BundleSecret,
-        BundleEncrypted = fileConfiguration.BundleEncrypted,
+        BundleEncrypted = embedded.BundleEncrypted,
         EntryAssembly = string.IsNullOrWhiteSpace(fileConfiguration.EntryAssembly) ? embedded.EntryAssembly : fileConfiguration.EntryAssembly,
         WindowTitle = string.IsNullOrWhiteSpace(fileConfiguration.WindowTitle) ? embedded.WindowTitle : fileConfiguration.WindowTitle,
         WindowWidth = fileConfiguration.WindowWidth ?? embedded.WindowWidth,
@@ -103,10 +102,10 @@ static void ApplyWindowOverrides(BootstrapConfiguration configuration)
         AppContext.SetData("Igdrasil.WindowHeight", height);
 }
 
-static IReadOnlyList<Assembly> LoadAssemblies(string filePath, string secret, bool encrypted)
+static IReadOnlyList<Assembly> LoadAssemblies(string filePath, bool encrypted)
 {
-    using var stream = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-    using var dataStream = OpenBundlePayload(stream, secret, encrypted);
+    using var stream = encrypted ? OpenLauncherBundle() : File.OpenRead(filePath);
+    using var dataStream = CompressionHelper.Decompress(stream, CompressionMethod.Brotli);
     using var reader = new BinaryReader(dataStream);
 
     var assemblyCount = reader.ReadInt32();
@@ -124,17 +123,22 @@ static IReadOnlyList<Assembly> LoadAssemblies(string filePath, string secret, bo
     return assemblies;
 }
 
-static Stream OpenBundlePayload(Stream source, string secret, bool encrypted)
+static Stream OpenLauncherBundle()
 {
-    if (!encrypted)
-        return CompressionHelper.Decompress(source, CompressionMethod.Brotli);
+    const string variable = "IGDRASIL_BUNDLE_STREAM";
+    var source = Environment.GetEnvironmentVariable(variable)
+        ?? throw new InvalidOperationException("Encrypted bundles require the native game launcher.");
+    Environment.SetEnvironmentVariable(variable, null);
+    if (OperatingSystem.IsWindows())
+    {
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(
+            source, System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+        return mapping.CreateViewStream(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+    }
 
-    using var decrypted = EncryptionHelper.AesDecrypt(
-        source,
-        EncryptionHelper.AesCreateKey(secret),
-        EncryptionHelper.AesCreateIV(secret));
-    decrypted.Position = 0;
-    return CompressionHelper.Decompress(decrypted, CompressionMethod.Brotli);
+    if (!OperatingSystem.IsLinux() || !int.TryParse(source, out var descriptor) || descriptor < 3)
+        throw new InvalidOperationException("Invalid launcher bundle descriptor.");
+    return new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(descriptor, true), FileAccess.Read);
 }
 
 static void RegisterAssemblyResolver(IReadOnlyDictionary<string, Assembly> assemblies, string baseDirectory)

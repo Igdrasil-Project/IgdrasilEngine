@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using IgdrasilEngine.Engine.Utils;
+using Random = IgdrasilEngine.Engine.Utils.Random;
 
 namespace IgdrasilEngine.Editor.Build;
 
@@ -36,21 +38,21 @@ public sealed class ProjectLauncherBuilder
             Encoding.ASCII,
             cancellationToken);
 
-        if (HasEmbeddedBootstrapPayload(request))
-        {
-            await File.WriteAllTextAsync(
-                payloadHeaderPath,
-                await BuildEmbeddedPayloadHeaderAsync(request, cancellationToken),
-                Encoding.ASCII,
-                cancellationToken);
-        }
-        else if (File.Exists(payloadHeaderPath))
-        {
-            File.Delete(payloadHeaderPath);
-        }
-
         try
         {
+            if (HasEmbeddedBootstrapPayload(request))
+            {
+                await File.WriteAllTextAsync(
+                    payloadHeaderPath,
+                    await BuildEmbeddedPayloadHeaderAsync(request, cancellationToken),
+                    Encoding.ASCII,
+                    cancellationToken);
+            }
+            else if (File.Exists(payloadHeaderPath))
+            {
+                File.Delete(payloadHeaderPath);
+            }
+
             await ProcessRunner.RunAsync(
                 "cmd.exe",
                 [
@@ -79,8 +81,23 @@ public sealed class ProjectLauncherBuilder
     {
         if (!HasEmbeddedBootstrapPayload(request))
             throw new InvalidOperationException("Linux bootloader requires a complete managed bootstrap payload.");
-        var workDirectory = Path.Combine(request.OutputDirectory, "_launcher");
-        Directory.CreateDirectory(workDirectory);
+        var workDirectory = Directory.CreateTempSubdirectory("igdrasil-launcher-").FullName;
+        try
+        {
+            return await CompileLinuxAsync(request, workDirectory, progress, cancellationToken);
+        }
+        finally
+        {
+            Directory.Delete(workDirectory, recursive: true);
+        }
+    }
+
+    private static async Task<string> CompileLinuxAsync(LauncherBuildRequest request, string workDirectory,
+        IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        File.Copy(Path.Combine(request.ProjectDirectory, "src", "bundle.h"), Path.Combine(workDirectory, "bundle.h"));
+        if (request.BundleSecret is not null)
+            File.Copy(Path.Combine(request.ProjectDirectory, "src", "composite_key.h"), Path.Combine(workDirectory, "composite_key.h"));
         var sourcePath = Path.Combine(workDirectory, "main_linux.cpp");
         File.Copy(Path.Combine(request.ProjectDirectory, "src", "main_linux.cpp"), sourcePath, overwrite: true);
         var header = await BuildEmbeddedPayloadHeaderAsync(request, cancellationToken);
@@ -90,7 +107,9 @@ public sealed class ProjectLauncherBuilder
         var outputPath = Path.Combine(request.OutputDirectory, request.BootloaderName);
         var source = await LinuxNativeToolchain.PathAsync(sourcePath, request.WslDistribution, cancellationToken);
         var output = await LinuxNativeToolchain.PathAsync(outputPath, request.WslDistribution, cancellationToken);
-        await LinuxNativeToolchain.RunAsync("g++", ["-std=c++17", "-O2", source, "-o", output],
+        List<string> arguments = ["-std=c++17", "-O2", source, "-o", output];
+        if (request.BundleSecret != null) arguments.Add("-lcrypto");
+        await LinuxNativeToolchain.RunAsync("g++", arguments.ToArray(),
             request.ProjectDirectory, request.WslDistribution, progress, cancellationToken);
         if (!File.Exists(outputPath))
             throw new FileNotFoundException("Linux bootloader compilation produced no executable.", outputPath);
@@ -309,6 +328,212 @@ public sealed class ProjectLauncherBuilder
         && File.Exists(request.BootstrapDepsJsonPath)
         && File.Exists(request.BootstrapRuntimeConfigPath));
 
+    private enum CompositeKeyNodeType
+    {
+        Xor,
+        LShift,
+        RShift,
+        LMove,
+        RMove,
+        Concat
+    }
+
+    private sealed class CompositeKeyNode
+    {
+        public CompositeKeyNodeType Type;
+        public CompositeKeyNode? Right;
+        public CompositeKeyNode? Left;
+        public byte[] Value;
+        public int Shift;
+        public int Id;
+
+        public CompositeKeyNode(byte[] value, int id)
+        {
+            Value = value;
+            Id = id;
+        }
+    }
+
+    private static CompositeKeyNode BuildKeyTree(byte[] key, int depth = 4, int id = 1)
+    {
+        var node = new CompositeKeyNode(key, id);
+        if (depth == 0) return node;
+
+        // A single byte can only be XORed or rotated bitwise.
+        var lastType = key.Length == 1 ? CompositeKeyNodeType.RShift : CompositeKeyNodeType.Concat;
+        // A chain of rotations alone could cancel out and leave the original key in a leaf.
+        node.Type = id == 1
+            ? CompositeKeyNodeType.Xor
+            : (CompositeKeyNodeType)Random.Shared.NextInt((int)lastType + 1);
+        node.Shift = node.Type switch
+        {
+            CompositeKeyNodeType.LShift or CompositeKeyNodeType.RShift => Random.Shared.NextInt(1, 8),
+            CompositeKeyNodeType.Xor => 0,
+            _ => Random.Shared.NextInt(1, key.Length)
+        };
+        switch (node.Type)
+        {
+            case CompositeKeyNodeType.Xor:
+            {
+                var left = new byte[key.Length];
+                var right = new byte[key.Length];
+                for (var i = 0; i < key.Length; i++)
+                {
+                    right[i] = Random.Shared.NextByte();
+                    left[i] = (byte)(key[i] ^ right[i]);
+                }
+                node.Right = BuildKeyTree(right, depth - 1, id * 2 + 1);
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            case CompositeKeyNodeType.LMove:
+            {
+                var left = new byte[key.Length];
+                for (var i = 0; i < key.Length; i++)
+                    left[i] = key[(i - node.Shift + key.Length) % key.Length];
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            case CompositeKeyNodeType.RMove:
+            {
+                var left = new byte[key.Length];
+                for (var i = 0; i < key.Length; i++)
+                    left[i] = key[(i + node.Shift) % key.Length];
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            case CompositeKeyNodeType.LShift:
+            {
+                var left = new byte[key.Length];
+                var cycle = node.Shift % 8;
+                for (var i = 0; i < key.Length; i++)
+                    left[i] = (byte)((key[i] >> cycle) | (key[i] << (8 - cycle)));
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            case CompositeKeyNodeType.RShift:
+            {
+                var left = new byte[key.Length];
+                var cycle = node.Shift % 8;
+                for (var i = 0; i < key.Length; i++)
+                    left[i] = (byte)((key[i] << cycle) | (key[i] >> (8 - cycle)));
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            case CompositeKeyNodeType.Concat:
+            {
+                var left = new byte[node.Shift];
+                var right = new byte[key.Length - left.Length];
+                for (var i = 0; i < left.Length; i++) left[i] = key[i];
+                for (var i = 0; i < right.Length; i++) right[i] = key[left.Length + i];
+                node.Right = BuildKeyTree(right, depth - 1, id * 2 + 1);
+                node.Left = BuildKeyTree(left, depth - 1, id * 2);
+                break;
+            }
+            default:
+                throw new ArgumentOutOfRangeException();
+        }
+        return node;
+    }
+
+    private static string ConstructKeyGenerationCode(CompositeKeyNode node)
+    {
+        switch (node.Left)
+        {
+            case null when node.Right is null:
+                return $$"""
+                         static const volatile unsigned char leaf{{node.Id}}[] = { {{FormatByteArray(node.Value)}} };
+                         const auto k{{node.Id}} = ReadKeyLeaf(leaf{{node.Id}});
+                         """;
+            case null:
+                throw new InvalidOperationException();
+            default:
+                switch (node.Type)
+                {
+                    case CompositeKeyNodeType.Concat:
+                    case CompositeKeyNodeType.Xor:
+                        return node.Right is null ? throw new InvalidOperationException() : $"""
+                             {ConstructKeyGenerationCode(node.Left)}
+                             {ConstructKeyGenerationCode(node.Right)}
+                             const auto k{node.Id} = {node.Type}(k{node.Left.Id}, k{node.Right.Id});
+                             """;
+
+                    case CompositeKeyNodeType.LMove:
+                    case CompositeKeyNodeType.RMove:
+                    case CompositeKeyNodeType.LShift:
+                    case CompositeKeyNodeType.RShift:
+                        return $"""
+                                {ConstructKeyGenerationCode(node.Left)}
+                                const auto k{node.Id} = {node.Type}(k{node.Left.Id}, {node.Shift});
+                                """;
+                    default:
+                        throw new ArgumentOutOfRangeException();
+                }
+        }
+    }
+
+    private static string BuildCompositeKey(byte[] key, string funcName)
+    {
+        var root = BuildKeyTree(key);
+
+        return $$"""
+                inline KeyBytes<{{key.Length}}> {{funcName}}() noexcept
+                {
+                    {{ConstructKeyGenerationCode(root)}}
+                    return k{{root.Id}};
+                }
+                """;
+    }
+
+    private static string HideCompositeKey(byte[] key)
+    {
+        const int count = 16;
+        var keyIndex = Random.Shared.NextInt(count);
+        var sb = new StringBuilder();
+        var randomBytes = new byte[key.Length];
+        var builders = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            builders[i] = $"KeyBuilder{i}";
+            if (i != keyIndex)
+            {
+                for (var j = 0; j < randomBytes.Length; j++)
+                    randomBytes[j] = Random.Shared.NextByte();
+            }
+            sb.AppendLine(BuildCompositeKey(i == keyIndex ? key : randomBytes, builders[i]));
+        }
+
+        // Keep all builders referenced without running the unused trees.
+        sb.AppendLine($$"""
+            inline KeyBytes<{{key.Length}}> BuildBundleKey() noexcept
+            {
+                using Builder = KeyBytes<{{key.Length}}> (*)() noexcept;
+                static const volatile Builder builders[] = { {{string.Join(", ", builders)}} };
+                return builders[{{keyIndex}}]();
+            }
+            """);
+        return sb.ToString();
+    }
+
+    private static string BundleHeader(LauncherBuildRequest request)
+    {
+        if (request.BundleSecret is not { } secret) return string.Empty;
+        var path = Encoding.UTF8.GetBytes(request.BundleFileName);
+        var key = EncryptionHelper.AesCreateKey(secret);
+
+        return $$"""
+            #define IGDRASIL_ENCRYPTED_BUNDLE 1
+            #include "composite_key.h"
+
+            namespace bootloader_payload
+            {
+                inline constexpr unsigned char bundlePath[] = { {{FormatByteArray(path)}}, 0 };
+                {{HideCompositeKey(key)}}
+                inline constexpr unsigned char bundleIV[] = { {{FormatByteArray(EncryptionHelper.AesCreateIV(secret))}} };
+            }
+            """;
+    }
+
     internal static async Task<string> BuildEmbeddedPayloadHeaderAsync(
         LauncherBuildRequest request,
         CancellationToken cancellationToken)
@@ -319,6 +544,7 @@ public sealed class ProjectLauncherBuilder
             return $$"""
                 #pragma once
                 #define IGDRASIL_SELF_CONTAINED 1
+                {{BundleHeader(request)}}
                 namespace bootloader_payload
                 {
                     inline constexpr wchar_t kBootstrapExecutablePath[] = L"{{EscapeWideLiteral(executable)}}";
@@ -339,6 +565,7 @@ public sealed class ProjectLauncherBuilder
                  #pragma once
 
                  #include <cstddef>
+                 {{BundleHeader(request)}}
 
                  namespace bootloader_payload
                  {

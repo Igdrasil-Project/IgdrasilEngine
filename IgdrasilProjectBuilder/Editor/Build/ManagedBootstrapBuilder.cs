@@ -106,7 +106,6 @@ public sealed class ManagedBootstrapBuilder
               public static BootstrapConfiguration Create() => new()
               {
                   BundleFile = "{{EscapeCSharp(request.BundleFileName)}}",
-                  BundleSecret = "{{EscapeCSharp(request.BundleSecret)}}",
                   BundleEncrypted = {{request.BundleEncrypted.ToString().ToLowerInvariant()}},
                   EntryAssembly = "{{EscapeCSharp(request.GameAssemblyName)}}",
                   WindowTitle = "{{EscapeCSharp(request.WindowTitle)}}",

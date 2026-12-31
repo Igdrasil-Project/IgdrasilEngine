@@ -198,6 +198,8 @@ public sealed class ProjectBuildPipeline
             throw new InvalidOperationException("precompileShaders requires asset packing to be enabled.");
         if (request.RuntimeIdentifier == "win-x64" && !OperatingSystem.IsWindows() && (request.BuildBootloader || request.UseForgeRuntime))
             throw new PlatformNotSupportedException("Native Windows builds require Windows and Visual C++ Build Tools.");
+        if (request.BundleAssemblies && request.EncryptAssemblyBundle && !request.BuildBootloader)
+            throw new InvalidOperationException("Encrypted assembly bundles require the native bootloader. Enable it or disable encryption.");
         if (request.BundleAssemblies && request.EncryptAssemblyBundle && string.IsNullOrWhiteSpace(request.BundleSecret))
             throw new InvalidOperationException("A bundle secret is required when encrypted assembly bundles are enabled.");
         if (request.UseForgeRuntime && !File.ReadAllText(request.TargetProjectPath).Contains("IgdrasilRuntime", StringComparison.OrdinalIgnoreCase))

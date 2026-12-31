@@ -7,7 +7,6 @@ public sealed class ManagedBootstrapBuildRequest
     public required string BootstrapAssemblyName { get; init; }
     public required string GameAssemblyName { get; init; }
     public required string BundleFileName { get; init; }
-    public required string BundleSecret { get; init; }
     public required string WindowTitle { get; init; }
     public int? WindowWidth { get; init; }
     public int? WindowHeight { get; init; }

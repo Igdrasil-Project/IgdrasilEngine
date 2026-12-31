@@ -33,11 +33,10 @@ public sealed class BuildManagedBootstrapNode : BuildNode
                 BootstrapAssemblyName = bootstrapAssemblyName,
                 GameAssemblyName = entryAssemblyName,
                 BundleFileName = request.AssemblyBundleName,
-                BundleSecret = request.BundleSecret ?? string.Empty,
                 WindowTitle = windowTitle,
                 WindowWidth = request.WindowWidth,
                 WindowHeight = request.WindowHeight,
-                BundleEncrypted = request.EncryptAssemblyBundle,
+                BundleEncrypted = request.BundleAssemblies && request.BuildBootloader && request.EncryptAssemblyBundle,
                 Configuration = request.Configuration,
                 RuntimeIdentifier = request.RuntimeIdentifier,
                 SelfContained = request.SelfContained == true

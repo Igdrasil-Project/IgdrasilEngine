@@ -7,6 +7,43 @@ public class MultiTargetBuildTests
 {
     private string _root = null!;
 
+    [TestCase("win-x64", true)]
+    [TestCase("linux-x64", true)]
+    [TestCase("win-x64", false)]
+    [TestCase("linux-x64", false)]
+    public async Task LauncherHeaderUsesDerivedBundleMaterialOnlyWhenEncrypted(string target, bool selfContained)
+    {
+        const string secret = "sample-secret-ключ";
+        var fixture = Path.Combine(_root, "fixture");
+        File.WriteAllBytes(fixture, [1]);
+        Task<string> Header(string? password) => ProjectLauncherBuilder.BuildEmbeddedPayloadHeaderAsync(new()
+        {
+            ProjectDirectory = _root, ProjectFilePath = "unused", OutputDirectory = _root,
+            BootloaderName = "Game", EntryAssemblyName = "Bootstrap", BundleFileName = "game.pack",
+            RuntimeIdentifier = target, SelfContained = selfContained, BundleSecret = password,
+            BootstrapDllPath = fixture, BootstrapDepsJsonPath = fixture, BootstrapRuntimeConfigPath = fixture
+        }, default);
+
+        var encrypted = await Header(secret);
+        var plain = await Header(null);
+        Assert.That(encrypted, Does.Not.Contain(secret));
+        Assert.That(encrypted, Does.Contain("#include \"composite_key.h\"").And.Contain("bundleIV[]"));
+        Assert.That(encrypted, Does.Contain("inline KeyBytes<32> BuildBundleKey() noexcept"));
+        var builders = Enumerable.Range(0, 16).Select(i => $"KeyBuilder{i}").ToArray();
+        foreach (var builder in builders)
+            Assert.That(encrypted, Does.Contain($"inline KeyBytes<32> {builder}() noexcept"));
+        Assert.That(encrypted, Does.Contain($"static const volatile Builder builders[] = {{ {string.Join(", ", builders)} }};"));
+        Assert.That(encrypted, Does.Match(@"return builders\[([0-9]|1[0-5])\]\(\);"));
+        Assert.That(encrypted, Does.Contain("static const volatile unsigned char leaf16[]"));
+        Assert.That(encrypted, Does.Contain("const auto k16 = ReadKeyLeaf(leaf16);"));
+        Assert.That(encrypted, Does.Contain("const auto k1 = Xor(k2, k3);"));
+        Assert.That(encrypted, Does.Not.Contain("constexpr auto& bundleKey"));
+        Assert.That(encrypted, Does.Not.Match(@"[LR](Move|Shift)\(k\d+, 0\)"));
+        Assert.That(plain, Does.Not.Contain("composite_key.h"));
+        Assert.That(plain, Does.Not.Contain("BuildBundleKey").And.Not.Contain("IGDRASIL_ENCRYPTED_BUNDLE"));
+        Assert.That(typeof(ManagedBootstrapBuildRequest).GetProperty("BundleSecret"), Is.Null);
+    }
+
     [TestCase("json", """{"nodeGraph":[{"id":"pack-assets","parameters":{"custom":[true,1,"abc"],"shaderDefines":{"Demo":{"compute":{"SIZE":16}}}}}]}""")]
     [TestCase("yaml", "nodeGraph:\n  - id: pack-assets\n    parameters:\n      custom: [true, 1, abc]\n      shaderDefines: {Demo: {compute: {SIZE: 16}}}")]
     public void NodeParametersAreScopedAndIsolated(string extension, string content)
